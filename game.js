@@ -5836,8 +5836,9 @@ const Analytics = (() => {
       }
       if (inflight) return;
       inflight = true;
-      fetch(ENDPOINT, { method: 'POST', body, keepalive: body.length < 60000,
-        headers: { 'Content-Type': 'text/plain' } })
+      // No keepalive: a normal request like the leaderboard's. Page-close delivery is handled by
+      // sendBeacon (flush(true)); keepalive was the one difference from the score POST that works.
+      fetch(ENDPOINT, { method: 'POST', body, headers: { 'Content-Type': 'text/plain' } })
         .then(r => {
           inflight = false;
           const ids = new Set(items.map(e => e.u));
