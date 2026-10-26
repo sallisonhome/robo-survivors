@@ -64,6 +64,18 @@
     color: #001018; font: 700 14px Inter, sans-serif; cursor: pointer; }
   #err { color: var(--red); min-height: 20px; font-size: 13px; margin-top: 10px; }
   .hidden { display: none !important; }
+  .tablewrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  table.list { min-width: 860px; font-size: 13px; }
+  table.list th { text-align: left; color: var(--muted); font-weight: 500; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.list td { padding: 8px 12px; text-align: left; color: var(--text); white-space: nowrap; }
+  table.list td.num, table.list th.num { text-align: right; }
+  table.list tr:hover td { background: var(--panel2); }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .tag.me { color: var(--cyan); border-color: var(--cyan); }
+  .tag.ok { color: var(--green); border-color: #2a6b45; }
+  .tag.warn { color: var(--yellow); border-color: #6b5a22; }
+  .tag.bad { color: var(--red); border-color: #6b2a2a; }
+  .tag.cg { color: #b98cff; border-color: #4b3a72; }
   .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   #trackState { font-size: 12px; color: var(--muted); }
 </style>
@@ -118,6 +130,15 @@
 
     <h2 class="pixel">BREAKDOWNS</h2>
     <div class="row3" id="breakdowns"></div>
+
+    <h2 class="pixel">HIGH SCORE SUBMISSIONS</h2>
+    <p class="note" id="scoreNote"></p>
+    <div class="grid" id="kScores"></div>
+    <div class="tablewrap" style="margin-top:12px"><table class="list" id="tScores"></table></div>
+
+    <h2 class="pixel">RECENT SESSIONS</h2>
+    <p class="note">Latest 50 sessions, newest first. Not filtered by the date range above.</p>
+    <div class="tablewrap"><table class="list" id="tSessions"></table></div>
 
     <h2 class="pixel">HISTORY FROM SERVER LOGS</h2>
     <p class="note">Page loads imported from the Nginx access logs (bots and asset requests removed). Covers only what the Droplet's log retention kept, and these numbers come from server logs, not in-game tracking, so they aren't directly comparable with the figures above.</p>
@@ -244,6 +265,61 @@ async function load() {
   $('#histBreak').innerHTML = table('Top referrers (logs)', h.log_referrers || []);
 
   drawCharts(d);
+  loadScores();
+  loadSessions();
+}
+
+const SRC = { robosurvivors: 'robosurvivors.com', crazygames: 'CrazyGames', other: 'Other site', unknown: 'Unknown' };
+const STATUS = {
+  tracked: ['ok', 'Tracked run'],
+  no_tracker: ['warn', 'No tracker (old tab)'],
+  sid_no_run: ['bad', 'Tracker missed run'],
+  crazygames: ['cg', 'CrazyGames (not tracked)'],
+  untracked_other: ['warn', 'Other source'],
+};
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const tag = st => { const [cls, lbl] = STATUS[st] || ['', st]; return `<span class="tag ${cls}">${lbl}</span>`; };
+const when = ms => new Date(ms).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+async function loadScores() {
+  let d;
+  try { d = await (await api('/api/admin/scores?range=' + range + '&limit=50')).json(); } catch (e) { return; }
+  const bs = d.by_source || {}, st = d.by_status || {};
+  $('#scoreNote').textContent = d.logging_started_at
+    ? `Source logging started ${fmtDate(d.logging_started_at)}. Earlier leaderboard scores have no source recorded.`
+    : 'No submissions logged yet. Source logging starts with this release; earlier leaderboard scores have no source recorded.';
+  $('#kScores').innerHTML = [
+    card('Submissions', fmtN(d.total)),
+    card('From robosurvivors.com', fmtN(bs.robosurvivors || 0), fmtN(st.tracked || 0) + ' with a tracked run'),
+    card('From CrazyGames', fmtN(bs.crazygames || 0), 'not tracked, by design'),
+    card('Missing a tracked run', fmtN((st.no_tracker || 0) + (st.sid_no_run || 0)),
+      `${fmtN(st.no_tracker || 0)} old tab · ${fmtN(st.sid_no_run || 0)} tracker missed`,
+      'robosurvivors.com scores with no tracked run behind them. "Old tab" = code from before tracking. "Tracker missed" = the tracker was running but did not record the run (a bug).'),
+  ].join('');
+  const rows = (d.recent || []).map(r => `<tr><td>${when(r.ts)}</td><td>${esc(r.initials)}</td>
+    <td class="num">${fmtN(r.score)}</td><td class="num">${r.wave}</td><td class="num">${r.level}</td>
+    <td>${SRC[r.source] || esc(r.source)}</td><td>${tag(r.status)}</td></tr>`).join('');
+  $('#tScores').innerHTML = `<tr><th>When (ET)</th><th>Initials</th><th class="num">Score</th><th class="num">Wave</th><th class="num">Level</th><th>Source</th><th>Tracking</th></tr>`
+    + (rows || `<tr><td colspan="7" class="empty">No submissions in this range</td></tr>`);
+}
+
+async function loadSessions() {
+  let d;
+  try { d = await (await api('/api/admin/sessions?limit=50')).json(); } catch (e) { return; }
+  const me = localStorage.getItem('rs_vid');
+  const reasonShort = { death: 'died', humans_lost: 'humans lost', quit: 'quit', abandon: 'closed tab', unknown: '?' };
+  const rows = (d.sessions || []).map(s => {
+    const ends = Object.entries(s.reasons || {}).map(([k, v]) => `${reasonShort[k] || k}${v > 1 ? ' ×' + v : ''}`).join(', ');
+    const who = (me && s.vid === me ? '<span class="tag me">This browser</span> ' : '') + (s.returning ? '<span class="tag">Returning</span>' : '<span class="tag">New</span>');
+    return `<tr><td>${when(s.start)}</td><td>${who}</td><td>${esc(s.device)} · ${esc(s.orient)}</td>
+      <td class="num">${fmtDur(s.duration_secs)}</td><td class="num">${s.runs}</td>
+      <td class="num">${s.best_wave ?? '—'}</td><td class="num">${s.best_score == null ? '—' : fmtN(s.best_score)}</td>
+      <td class="num">${fmtDur(s.play_secs)}</td><td class="num">${s.hs_submits || 0}</td>
+      <td>${ends || '—'}</td><td>${esc(s.ref) || '(direct)'}</td></tr>`;
+  }).join('');
+  $('#tSessions').innerHTML = `<tr><th>Started (ET)</th><th>Visitor</th><th>Device</th><th class="num">Length</th><th class="num">Runs</th>
+    <th class="num">Best wave</th><th class="num">Best score</th><th class="num">Play time</th><th class="num">HS</th><th>Runs ended</th><th>Referrer</th></tr>`
+    + (rows || `<tr><td colspan="11" class="empty">No sessions yet</td></tr>`);
 }
 
 function drawCharts(d) {
