@@ -320,11 +320,17 @@ async function loadSessions() {
       <td class="num">${fmtDur(s.duration_secs)}</td><td class="num">${s.runs}${s.recovered_runs ? ` <span class="tag warn" title="Runs rebuilt after the start event was lost">+${s.recovered_runs} recovered</span>` : ''}</td>
       <td class="num">${s.best_wave ?? '—'}</td><td class="num">${s.best_score == null ? '—' : fmtN(s.best_score)}</td>
       <td class="num">${fmtDur(s.play_secs)}</td><td class="num">${s.hs_submits || 0}</td>
-      <td>${ends || '—'}</td><td>${esc(s.ref) || '(direct)'}</td></tr>`;
+      <td>${ends || '—'}</td>
+      <td class="num" title="${esc(Object.entries(s.counts || {}).map(([k, v]) => k + ': ' + v).join(', '))}">${fmtN(s.counts?.heartbeat || 0)} · ${fmtN(s.hb_playing || 0)} playing</td>
+      <td class="num">${fmtN(Object.values(s.counts || {}).reduce((a, b) => a + b, 0))}</td>
+      <td>${when(s.last_event)}</td>
+      <td>${esc(s.ref) || '(direct)'}</td></tr>`;
   }).join('');
   $('#tSessions').innerHTML = `<tr><th>Started (ET)</th><th>Visitor</th><th>Device</th><th class="num">Length</th><th class="num">Runs</th>
-    <th class="num">Best wave</th><th class="num">Best score</th><th class="num">Play time</th><th class="num">HS</th><th>Runs ended</th><th>Referrer</th></tr>`
-    + (rows || `<tr><td colspan="11" class="empty">No sessions yet</td></tr>`);
+    <th class="num">Best wave</th><th class="num">Best score</th><th class="num">Play time</th><th class="num">HS</th><th>Runs ended</th>
+    <th class="num" title="Heartbeats are sent every 30 s while the tab is visible; 'playing' ones were sent during a run">Heartbeats</th>
+    <th class="num" title="All events received for this session (hover Heartbeats for a breakdown)">Events</th><th>Last event (ET)</th><th>Referrer</th></tr>`
+    + (rows || `<tr><td colspan="14" class="empty">No sessions yet</td></tr>`);
 }
 
 function drawCharts(d) {

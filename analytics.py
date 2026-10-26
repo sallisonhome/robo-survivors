@@ -394,9 +394,14 @@ def admin_sessions(request: Request, limit: int = 50):
         s = S.setdefault(r["sid"], {"sid": r["sid"], "vid": r["vid"], "start": r["ts"], "end": r["ts"],
                                     "device": r["device"], "orient": r["orient"], "ref": "", "returning": False,
                                     "runs": 0, "runs_ended": 0, "best_wave": None, "best_score": None,
-                                    "play_secs": 0, "hs_submits": 0, "reasons": Counter(), "inputs": Counter()})
+                                    "play_secs": 0, "hs_submits": 0, "reasons": Counter(), "inputs": Counter(),
+                                    "counts": Counter(), "hb_playing": 0, "last_event": r["ts"]})
         s["end"] = max(s["end"], r["ts"])
         t = r["type"]
+        s["counts"][t] += 1
+        s["last_event"] = max(s["last_event"], r["ts"])
+        if t == "heartbeat" and d.get("playing"):
+            s["hb_playing"] += 1
         if t == "visit":
             s["ref"] = s["ref"] or r["ref"]
             s["returning"] = s["returning"] or bool(d.get("returning"))
@@ -426,6 +431,7 @@ def admin_sessions(request: Request, limit: int = 50):
         s["play_secs"] += sum(x["secs"] for x in rec if x["kind"] == "heartbeats")
         s["events_lost"] = sum(d.get("count", 0) or 0 for _, t, d in per[sid] if t == "delivery_loss")
         s["duration_secs"] = round((s["end"] - s["start"]) / 1000, 1)
+        s["counts"] = dict(s["counts"])
         s["reasons"] = dict(s["reasons"])
         s["inputs"] = dict(s["inputs"])
         out.append(s)
