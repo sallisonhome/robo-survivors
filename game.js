@@ -5782,28 +5782,79 @@ const Analytics = (() => {
   }
   function orient() { return window.innerHeight > window.innerWidth ? 'portrait' : 'landscape'; }
 
+  // Delivery is at-least-once: events stay queued (and persisted to sessionStorage) until the
+  // server confirms them. Each event carries a unique id so retries never double-count.
+  const Q_KEY = 'rs_q', MAX_Q = 300, MAX_BATCH = 40;
+  let inflight = false, backoff = 0, retryTimer = null, dropped = 0;
+  function saveQ() {
+    const ss = store('sessionStorage');
+    try { if (ss) ss.setItem(Q_KEY, JSON.stringify({ q: queue, dropped })); } catch (e) {}
+  }
+  function loadQ() {
+    const ss = store('sessionStorage');
+    try {
+      const o = JSON.parse((ss && ss.getItem(Q_KEY)) || 'null');
+      if (o && Array.isArray(o.q)) { queue = o.q.concat(queue); dropped = Number(o.dropped) || 0; }
+    } catch (e) {}
+  }
   function push(type, d) {
     if (!enabled) return;
-    queue.push({ type, d: d || {}, t: Date.now() });
+    queue.push({ type, d: d || {}, t: Date.now(), u: rid(), s: sid });
+    if (queue.length > MAX_Q) {                  // bounded: shed oldest heartbeat first, count the loss
+      const i = queue.findIndex(e => e.type === 'heartbeat');
+      queue.splice(i >= 0 ? i : 0, 1);
+      dropped++;
+    }
+    saveQ();
     touchSession();
   }
   function touchSession() {
     const ss = store('sessionStorage');
     try { if (ss) ss.setItem('rs_sid_seen', String(Date.now())); } catch (e) {}
   }
+  function scheduleRetry() {
+    backoff = Math.min(60000, backoff ? backoff * 2 : 2000);
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => flush(false), backoff);
+  }
   function flush(useBeacon) {
     if (!enabled || queue.length === 0) return;
     const now = Date.now();
-    const batch = queue.splice(0, 40).map(e => ({ type: e.type, d: e.d, age: now - e.t }));
-    const body = JSON.stringify(Object.assign({}, base, { orient: orient(), events: batch }));
+    const s0 = queue[0].s || sid;
+    const items = queue.filter(e => (e.s || sid) === s0).slice(0, MAX_BATCH);
+    const sentDropped = dropped;
+    const body = JSON.stringify(Object.assign({}, base, {
+      sid: s0, orient: orient(), dropped: sentDropped,
+      events: items.map(e => ({ type: e.type, d: e.d, age: now - e.t, u: e.u })),
+    }));
     try {
       if (useBeacon && navigator.sendBeacon) {
+        // Page may be going away: hand it to the browser. The queue stays persisted, so if this
+        // tab comes back the batch is re-sent and the server ignores the duplicates by id.
         navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'text/plain' }));
-      } else {
-        fetch(ENDPOINT, { method: 'POST', body, keepalive: true,
-          headers: { 'Content-Type': 'text/plain' } }).catch(() => {});
+        return;
       }
-    } catch (e) { /* analytics must never affect gameplay */ }
+      if (inflight) return;
+      inflight = true;
+      fetch(ENDPOINT, { method: 'POST', body, keepalive: body.length < 60000,
+        headers: { 'Content-Type': 'text/plain' } })
+        .then(r => {
+          inflight = false;
+          const ids = new Set(items.map(e => e.u));
+          if (r.ok) {
+            queue = queue.filter(e => !ids.has(e.u));
+            dropped = Math.max(0, dropped - sentDropped);
+            backoff = 0; saveQ();
+            if (queue.length) flush(false);
+          } else if (r.status >= 400 && r.status < 500 && r.status !== 429) {
+            queue = queue.filter(e => !ids.has(e.u));   // server rejected it: never retry a bad batch
+            dropped += items.length; saveQ();
+          } else {
+            scheduleRetry();
+          }
+        })
+        .catch(() => { inflight = false; scheduleRetry(); });
+    } catch (e) { inflight = false; /* analytics must never affect gameplay */ }
   }
 
   function init() {
@@ -5822,6 +5873,8 @@ const Analytics = (() => {
       if (newSession) { sid = rid(); if (ss) ss.setItem('rs_sid', sid); }
       base = { vid, sid, device: device(), ref: document.referrer || '' };
       enabled = true;
+      loadQ();                                   // events left unconfirmed by a previous page load
+      window.addEventListener('online', () => { backoff = 0; flush(false); });
       if (newSession) push('session_start');
       let autoReloaded = false;
       try { autoReloaded = ss && ss.getItem('rs_autoreload') === '1'; if (autoReloaded) ss.removeItem('rs_autoreload'); } catch (e) {}
@@ -5838,7 +5891,10 @@ const Analytics = (() => {
         if (runActive && typeof game !== 'undefined' && game.state === 'title') { runEnd('quit'); flush(false); }
       }, 1000);
       window.addEventListener('pagehide', () => { if (runActive) runEnd('abandon'); flush(true); });
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(true); });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flush(true);
+        else { backoff = 0; flush(false); }      // back in the foreground: deliver anything pending
+      });
     } catch (e) { enabled = false; }
   }
 
