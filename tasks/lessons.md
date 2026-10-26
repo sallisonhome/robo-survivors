@@ -52,3 +52,14 @@ A running log of corrections from the user. Every entry pairs a mistake with a r
 - Instrumentation must be verifiable against an independent record. Every score submission now logs its source (Origin header) and tracker sid privately, and the admin flags any robosurvivors.com score without a tracked run.
 - Client changes must reach long-lived tabs. `StaleCheck` reloads a tab at the title screen when `game.js`'s ETag changes. Old tabs from before this release still can't be reached.
 - When QA-ing tracking, test the user's actual device path on the live site (mobile + touch), not only the local emulation.
+
+---
+
+## 2026-10-26 — Root cause: tracker dropped events on any failed send (correction to my own diagnosis)
+
+**Mistake:** I told the user their missing Oct 24 phone run most likely came from an old pre-tracking tab. The new Recent sessions table then showed a mobile session tracked for ~41.6 h with 0 runs over that window, so the tracker was alive and lost the run. The real bug: `flush()` removed events from the queue *before* the request succeeded and ignored failures (`.catch(() => {})`, no `r.ok` check). One network blip or a backgrounded app lost run_start/run_end for good while later heartbeats still arrived. Reproduced on WebKit with the then-live code: offline blip mid-run → `{heartbeat, visit, session_start}`, no run events.
+
+**Rules:**
+- Telemetry must be at-least-once: keep events until the server confirms them, persist the queue, retry with backoff, and dedupe server-side by event id.
+- QA tracking on the engine the user actually uses (iPhone = WebKit, via `p.webkit` + `devices['iPhone 14']`) and under failure (offline, 5xx, reload with unsent queue, background/foreground), not only the happy path in Chromium.
+- Don't present a likely cause as the answer when the data can't distinguish it. Say what's unknown and add the instrumentation that will tell.
