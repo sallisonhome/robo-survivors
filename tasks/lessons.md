@@ -63,3 +63,13 @@ A running log of corrections from the user. Every entry pairs a mistake with a r
 - Telemetry must be at-least-once: keep events until the server confirms them, persist the queue, retry with backoff, and dedupe server-side by event id.
 - QA tracking on the engine the user actually uses (iPhone = WebKit, via `p.webkit` + `devices['iPhone 14']`) and under failure (offline, 5xx, reload with unsent queue, background/foreground), not only the happy path in Chromium.
 - Don't present a likely cause as the answer when the data can't distinguish it. Say what's unknown and add the instrumentation that will tell.
+
+---
+
+## 2026-10-26 — The phone session's data points at `keepalive` fetches (evidence, after PR #6 counts)
+
+**Data (live, from PR #6 per-session counts):** The Oct 23–25 mobile session (`vid 1r1b4i…`) holds 4× `session_start` + 4× `visit` with **one** sid, all `returning:false`, arriving from Oct 23 1:17 PM to Oct 25 6:56 AM ET. It has **0 heartbeats and 0 runs**, while the user's score POST (plain fetch, no keepalive) from that period succeeded. A real reload would create a new sid or set `returning:true`, so these are one first-load request delivered 4 times. Every later tracker request from that tab (all `keepalive: true` at the time) never arrived.
+
+**Conclusion:** This strongly fits the phone's browser holding and replaying `keepalive` POSTs instead of delivering them normally. It isn't reproducible in emulation, so it's unproven until a real-phone run lands. PR #6 removed `keepalive` from normal sends; `sendBeacon` still covers page close.
+
+**Rule:** Don't use `keepalive: true` for routine telemetry. Use a plain `fetch` with confirm-then-dequeue retries, and reserve `sendBeacon` for page-hide. Verify telemetry on a real phone before calling a tracking fix done.
