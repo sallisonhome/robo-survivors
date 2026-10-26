@@ -5809,9 +5809,10 @@ const Analytics = (() => {
   function init() {
     try {
       const ls = store('localStorage'), ss = store('sessionStorage');
-      if (ls && ls.getItem('rs_no_track') === '1') return;
       if (!/^(www\.)?robosurvivors\.(com|org)$/.test(location.hostname) &&
           !/[?&]rs_track=1\b/.test(location.search)) return; // only live site (or explicit QA flag)
+      StaleCheck.start();                                    // runs even for opted-out browsers
+      if (ls && ls.getItem('rs_no_track') === '1') return;
       let returning = false;
       vid = ls && ls.getItem('rs_vid');
       if (vid) returning = true; else { vid = rid(); if (ls) ls.setItem('rs_vid', vid); }
@@ -5822,7 +5823,9 @@ const Analytics = (() => {
       base = { vid, sid, device: device(), ref: document.referrer || '' };
       enabled = true;
       if (newSession) push('session_start');
-      push('visit', { returning });
+      let autoReloaded = false;
+      try { autoReloaded = ss && ss.getItem('rs_autoreload') === '1'; if (autoReloaded) ss.removeItem('rs_autoreload'); } catch (e) {}
+      if (!autoReloaded) push('visit', { returning });   // a stale-tab refresh is not a new visit
       flush(false);
       setInterval(() => {
         if (document.visibilityState !== 'visible') return;
@@ -5861,7 +5864,56 @@ const Analytics = (() => {
   }
   function hsSubmit(score, wave) { push('hs_submit', { score, wave }); flush(false); }
 
-  return { init, runStart, runEnd, hsSubmit };
+  return { init, runStart, runEnd, hsSubmit, sid: () => (enabled ? sid : null) };
+})();
+
+// ---- STALE-TAB REFRESH ----
+// A tab left open across a deploy keeps running old code (and old tabs don't report plays).
+// Compare game.js's ETag at load with the server's current one; if it changed, reload —
+// but only while on the title screen, never mid-run or during high-score entry.
+const StaleCheck = (() => {
+  const CHECK_EVERY_MS = 5 * 60 * 1000;
+  let baseline = null, stale = false, lastCheck = 0, started = false;
+  async function version() {
+    try {
+      const r = await fetch('game.js', { method: 'HEAD', cache: 'no-store' });
+      if (!r.ok) return null;
+      return r.headers.get('ETag') || r.headers.get('Last-Modified');
+    } catch (e) { return null; }
+  }
+  function onTitle() { return typeof game !== 'undefined' && game.state === 'title'; }
+  let titleSince = 0;
+  function reloadIfSafe() {
+    if (!onTitle()) { titleSince = 0; return; }
+    if (!titleSince) titleSince = Date.now();
+    if (!stale || document.visibilityState !== 'visible') return;
+    if (Date.now() - titleSince < 2000) return;            // let the run_end(quit) beacon go out first
+    try {
+      const ss = window.sessionStorage;
+      const last = Number(ss.getItem('rs_autoreload_at')) || 0;
+      if (Date.now() - last < 60 * 1000) return;          // loop guard
+      ss.setItem('rs_autoreload_at', String(Date.now()));
+      ss.setItem('rs_autoreload', '1');
+    } catch (e) { return; }
+    location.reload();
+  }
+  async function check(force) {
+    if (stale) return reloadIfSafe();
+    if (!force && Date.now() - lastCheck < CHECK_EVERY_MS) return;
+    lastCheck = Date.now();
+    const v = await version();
+    if (!v) return;
+    if (baseline === null) { baseline = v; return; }
+    if (v !== baseline) { stale = true; reloadIfSafe(); }
+  }
+  function start() {
+    if (started) return; started = true;
+    check(true);                                                 // record baseline
+    setInterval(() => check(false), 15 * 1000);                  // cheap: real HEAD at most every 5 min
+    setInterval(reloadIfSafe, 1000);                             // act as soon as player is back on title
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(true); });
+  }
+  return { start, _state: () => ({ baseline, stale }) };
 })();
 
 // ---- GLOBAL LEADERBOARD API ----
@@ -5895,6 +5947,7 @@ async function submitScoreToAPI(entry) {
         score: entry.score,
         wave: entry.wave,
         level: entry.level,
+        sid: Analytics.sid(),
       }),
     });
     // Refresh the full leaderboard from server

@@ -41,3 +41,14 @@ A running log of corrections from the user. Every entry pairs a mistake with a r
 **Finding:** 104.236.239.46 has the hostname `saber-apps-suite` and also serves the Saber Intelligence Suite (`http://104.236.239.46/`, `/signal/`). The default Nginx access log mixes all sites (the first backfill saw 3,736 non-Robo page loads).
 
 **Rule:** Deploy changes must touch only the Nginx site whose `root` is `/var/www/robosurvivors` and only the `robo-leaderboard` service. After every deploy, check that `http://104.236.239.46/` and `/signal/` still return 200. Never reboot the server or restart Nginx/shared services as part of a Robo Survivors deploy (reload after `nginx -t` only).
+
+---
+
+## 2026-10-26 — A real phone run was invisible to the admin (verification gap)
+
+**What happened:** The user played on robosurvivors.com on their phone (Oct 24, wave 14, AJB 544,225 on the board), but the admin had no run, no high-score event and no wave past 1–2. Live tests on the current code (desktop in the user's own browser, plus an emulated iPhone with touch) recorded every event correctly. The score could not be attributed because the leaderboard stored no source and the tracker shared nothing with it. The most likely cause is a tab opened before the Oct 22 deploy, still running pre-tracking code.
+
+**Rules:**
+- Instrumentation must be verifiable against an independent record. Every score submission now logs its source (Origin header) and tracker sid privately, and the admin flags any robosurvivors.com score without a tracked run.
+- Client changes must reach long-lived tabs. `StaleCheck` reloads a tab at the title screen when `game.js`'s ETag changes. Old tabs from before this release still can't be reached.
+- When QA-ing tracking, test the user's actual device path on the live site (mobile + touch), not only the local emulation.
