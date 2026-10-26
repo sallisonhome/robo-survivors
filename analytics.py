@@ -49,6 +49,7 @@ LOCKOUT_WINDOW_S = 15 * 60
 
 EVENT_TYPES = {"visit", "session_start", "heartbeat", "run_start", "run_end", "hs_submit"}
 ID_RE = re.compile(r"^[a-z0-9]{8,40}$")
+UID_RE = re.compile(r"^[a-z0-9]{8,48}$")
 MAX_BODY = 16_000
 MAX_EVENTS_PER_BATCH = 40
 
@@ -110,6 +111,13 @@ def init_db():
             );
             """
         )
+
+
+    with db() as c:
+        cols = {r[1] for r in c.execute("PRAGMA table_info(events)")}
+        if "uid" not in cols:
+            c.execute("ALTER TABLE events ADD COLUMN uid TEXT")   # client event id, makes retries idempotent
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_events_uid ON events(uid) WHERE uid IS NOT NULL")
 
 
 init_db()
@@ -187,16 +195,25 @@ async def ingest(request: Request):
     for e in events[:MAX_EVENTS_PER_BATCH]:
         if not isinstance(e, dict) or e.get("type") not in EVENT_TYPES:
             continue
-        age = _num(e.get("age"), 0, 120_000) or 0  # how long ago the client queued it
+        # age = how long ago the client queued it; retried/persisted events can be hours old
+        age = _num(e.get("age"), 0, 86_400_000) or 0
+        uid = e.get("u") if isinstance(e.get("u"), str) and UID_RE.match(e.get("u")) else None
         rows.append((now - age, e["type"], vid, sid, device, orient,
-                     ref if e["type"] == "visit" else "", _clean_data(e["type"], e.get("d"))))
+                     ref if e["type"] == "visit" else "", _clean_data(e["type"], e.get("d")), uid))
+    dropped = _num(body.get("dropped"), 0, 100_000) or 0
+    if dropped:
+        rows.append((now, "delivery_loss", vid, sid, device, orient, "",
+                     json.dumps({"count": dropped}), None))
+    stored = 0
     if rows:
         with db() as c:
+            before = c.total_changes
             c.executemany(
-                "INSERT INTO events(ts,type,vid,sid,device,orient,ref,data) VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT OR IGNORE INTO events(ts,type,vid,sid,device,orient,ref,data,uid) VALUES (?,?,?,?,?,?,?,?,?)",
                 rows,
             )
-    return {"ok": True, "stored": len(rows)}
+            stored = c.total_changes - before
+    return {"ok": True, "stored": stored}
 
 
 # ---------------------------------------------------------------- admin auth
@@ -396,16 +413,88 @@ def admin_sessions(request: Request, limit: int = 50):
                 s["best_score"] = max(s["best_score"] or 0, d["score"])
         elif t == "hs_submit":
             s["hs_submits"] += 1
+    per = defaultdict(list)
+    for r in rows:
+        per[r["sid"]].append((r["ts"], r["type"], json.loads(r["data"] or "{}")))
     out = []
     for sid in sids:
         s = S.get(sid)
         if not s:
             continue
+        _, rec = reconstruct_runs(per[sid])
+        s["recovered_runs"] = len(rec)
+        s["play_secs"] += sum(x["secs"] for x in rec if x["kind"] == "heartbeats")
+        s["events_lost"] = sum(d.get("count", 0) or 0 for _, t, d in per[sid] if t == "delivery_loss")
         s["duration_secs"] = round((s["end"] - s["start"]) / 1000, 1)
         s["reasons"] = dict(s["reasons"])
         s["inputs"] = dict(s["inputs"])
         out.append(s)
     return {"sessions": out}
+
+
+# ---------------------------------------------------------------- run reconstruction
+
+HB_MS = 30_000
+STRETCH_GAP_MS = 30 * 60 * 1000
+
+
+def reconstruct_runs(evs):
+    """
+    evs: one session's events, sorted by ts, as (ts, type, data_dict).
+    Returns (recorded_runs, recovered_runs). A recovered run is play the tracker saw but whose
+    run_start never arrived: an orphan run_end (wave/score known), or a stretch of
+    heartbeat(playing=true) not covered by any recorded run (duration only).
+    """
+    intervals, recovered, open_start, recorded = [], [], None, 0
+    for ts, typ, d in evs:
+        if typ == "run_start":
+            if open_start is not None:
+                intervals.append((open_start, ts))
+            open_start = ts
+            recorded += 1
+        elif typ == "run_end":
+            if open_start is not None:
+                intervals.append((open_start, ts + 5_000))
+                open_start = None
+            else:  # start was lost but the end arrived
+                secs = d.get("secs") or 0
+                intervals.append((ts - secs * 1000 - HB_MS, ts + 5_000))
+                recovered.append({"start": ts - secs * 1000, "end": ts, "secs": secs,
+                                  "wave": d.get("wave"), "score": d.get("score"), "kind": "orphan_end"})
+        elif typ == "heartbeat" and open_start is not None and not d.get("playing") and ts > open_start + HB_MS:
+            intervals.append((open_start, ts))   # run_end lost: the client says it's back on a menu
+            open_start = None
+    if open_start is not None:
+        intervals.append((open_start, float("inf")))
+
+    def covered(t):
+        return any(a <= t <= b for a, b in intervals)
+
+    stretch = None
+    for ts, typ, d in evs:
+        if typ != "heartbeat":
+            continue
+        playing = bool(d.get("playing"))
+        if playing and not covered(ts):
+            if stretch and ts - stretch[1] <= STRETCH_GAP_MS:
+                stretch[1] = ts
+            else:
+                if stretch:
+                    recovered.append(stretch)
+                stretch = [ts, ts]
+        elif stretch and (not playing or covered(ts)):
+            recovered.append(stretch)
+            stretch = None
+    if stretch:
+        recovered.append(stretch)
+    out = []
+    for r in recovered:
+        if isinstance(r, list):
+            out.append({"start": r[0] - HB_MS, "end": r[1], "secs": int((r[1] - r[0] + HB_MS) / 1000),
+                        "wave": None, "score": None, "kind": "heartbeats"})
+        else:
+            out.append(r)
+    return recorded, out
 
 
 # ---------------------------------------------------------------- KPIs
@@ -460,9 +549,14 @@ def compute_stats(range_key, now_ms=None):
     hs_submits = 0
     daily = defaultdict(lambda: {"visits": 0, "visitors": set(), "sessions": set(), "runs": 0, "new": set()})
 
+    per_sid = defaultdict(list)
+    events_lost = 0
     for r in rows:
         ts, typ, vid, sid = r["ts"], r["type"], r["vid"], r["sid"]
         d = json.loads(r["data"] or "{}")
+        per_sid[sid].append((ts, typ, d))
+        if typ == "delivery_loss":
+            events_lost += d.get("count", 0) or 0
         day = _day(ts).isoformat()
         visitors.add(vid)
         s = sess.setdefault(sid, {"vid": vid, "start": ts, "end": ts, "runs": 0, "device": r["device"]})
@@ -488,9 +582,15 @@ def compute_stats(range_key, now_ms=None):
         elif typ == "hs_submit":
             hs_submits += 1
 
+    recovered_runs = recovered_detail = 0
+    for sid, s in sess.items():
+        _, rec = reconstruct_runs(per_sid[sid])
+        s["recovered"] = len(rec)
+        recovered_runs += len(rec)
+        recovered_detail += sum(1 for x in rec if x["kind"] == "orphan_end")
     sessions = list(sess.values())
     durations = [(s["end"] - s["start"]) / 1000 for s in sessions]
-    engaged = [s for s in sessions if s["runs"] > 0]
+    engaged = [s for s in sessions if s["runs"] > 0 or s["recovered"] > 0]
     new_visitors = [v for v in visitors if first_seen.get(v, 0) >= start_ms]
     returning_visitors = len(visitors) - len(new_visitors)
 
@@ -568,7 +668,11 @@ def compute_stats(range_key, now_ms=None):
             "engaged_session_pct": _pct(len(engaged), len(sessions)),
             "runs_started": run_starts,
             "runs_finished": len(runs),
-            "runs_per_engaged_session": round(run_starts / len(engaged), 2) if engaged else None,
+            "recovered_runs": recovered_runs,
+            "recovered_runs_with_wave": recovered_detail,
+            "runs_total": run_starts + recovered_runs,
+            "events_lost": events_lost,
+            "runs_per_engaged_session": round((run_starts + recovered_runs) / len(engaged), 2) if engaged else None,
             "avg_run_secs": round(sum(secs) / len(secs), 1) if secs else None,
             "median_run_secs": _median(secs),
             "median_wave": _median(waves),
