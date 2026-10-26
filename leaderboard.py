@@ -13,7 +13,8 @@ import os
 import time
 import re
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
+from typing import Optional
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, field_validator
 
@@ -28,11 +29,11 @@ app.add_middleware(
 )
 
 # First-party analytics + admin portal API (/api/events, /api/admin/*)
-from analytics import router as analytics_router  # noqa: E402
+from analytics import router as analytics_router, record_score  # noqa: E402
 app.include_router(analytics_router)
 
 # Storage
-SCORES_FILE = Path("/var/www/robosurvivors/scores.json")
+SCORES_FILE = Path(os.environ.get("RS_SCORES_FILE", "/var/www/robosurvivors/scores.json"))
 MAX_SCORES = 200  # keep more than displayed for daily/weekly filtering
 
 def load_scores():
@@ -60,6 +61,7 @@ class ScoreSubmission(BaseModel):
     score: int
     wave: int = 1
     level: int = 1
+    sid: Optional[str] = None  # anonymous tracker session id (robosurvivors.com build only)
 
     @field_validator("initials")
     @classmethod
@@ -77,15 +79,18 @@ class ScoreSubmission(BaseModel):
         return v
 
 
+PUBLIC_FIELDS = ("initials", "score", "wave", "level", "timestamp")
+
+
 @app.get("/api/scores")
 def get_scores():
-    """Return all stored scores (client handles filtering/display)."""
+    """Return all stored scores (client handles filtering/display). Public fields only."""
     scores = load_scores()
-    return {"scores": scores}
+    return {"scores": [{k: s[k] for k in PUBLIC_FIELDS if k in s} for s in scores]}
 
 
 @app.post("/api/scores")
-def submit_score(submission: ScoreSubmission):
+def submit_score(submission: ScoreSubmission, request: Request):
     """Submit a new high score."""
     scores = load_scores()
 
@@ -99,6 +104,7 @@ def submit_score(submission: ScoreSubmission):
 
     scores.append(entry)
     scores = save_scores(scores)
+    record_score(request, entry, submission.sid)  # private source log; never raises
 
     # Find rank (1-indexed)
     rank = next((i + 1 for i, s in enumerate(scores) if s["timestamp"] == entry["timestamp"] and s["score"] == entry["score"]), -1)

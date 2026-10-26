@@ -91,6 +91,17 @@ def init_db():
             );
             CREATE INDEX IF NOT EXISTS ix_nginx_ts ON nginx_hits(ts);
 
+            -- Every leaderboard submission, with where it came from (never exposed publicly)
+            CREATE TABLE IF NOT EXISTS score_submits (
+              id INTEGER PRIMARY KEY,
+              ts INTEGER NOT NULL,
+              initials TEXT, score INTEGER, wave INTEGER, level INTEGER,
+              source TEXT NOT NULL,          -- robosurvivors | crazygames | other | unknown
+              origin TEXT,                   -- host from Origin/Referer header
+              sid TEXT                       -- tracker session id sent by game.js (NULL = no tracker)
+            );
+            CREATE INDEX IF NOT EXISTS ix_score_submits_ts ON score_submits(ts);
+
             CREATE TABLE IF NOT EXISTS admin_sessions (
               token_hash TEXT PRIMARY KEY, expires INTEGER NOT NULL
             );
@@ -267,6 +278,134 @@ def logout(request: Request, response: Response):
 def me(request: Request):
     require_admin(request)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- score sources
+
+def _origin_host(request: Request):
+    for h in (request.headers.get("origin"), request.headers.get("referer")):
+        if h:
+            m = re.match(r"^https?://([^/:?#]+)", h.strip().lower())
+            if m:
+                return m.group(1)
+    return ""
+
+
+def classify_source(host):
+    if not host:
+        return "unknown"
+    if re.search(r"(^|\.)robosurvivors\.(com|org)$", host):
+        return "robosurvivors"
+    if re.search(r"(^|\.)crazygames\.(com|[a-z]{2,3})$", host) or host.endswith(".crazygames.com"):
+        return "crazygames"
+    return "other"
+
+
+def record_score(request: Request, entry: dict, sid):
+    """Called by leaderboard.submit_score. Never raises into the score path."""
+    try:
+        host = _origin_host(request)
+        sid = sid if isinstance(sid, str) and ID_RE.match(sid) else None
+        with db() as c:
+            c.execute(
+                "INSERT INTO score_submits(ts,initials,score,wave,level,source,origin,sid) VALUES (?,?,?,?,?,?,?,?)",
+                (entry["timestamp"], entry["initials"], entry["score"], entry["wave"], entry["level"],
+                 classify_source(host), host[:80], sid),
+            )
+    except Exception as e:  # analytics must never break score submission
+        print(f"record_score failed: {e!r}")
+
+
+def _tracking_status(source, sid, run_sids):
+    if source == "crazygames":
+        return "crazygames"          # untracked by design
+    if source != "robosurvivors":
+        return "untracked_other"
+    if not sid:
+        return "no_tracker"          # old cached tab / pre-tracking code
+    return "tracked" if sid in run_sids else "sid_no_run"   # sid_no_run = tracker bug
+
+
+@router.get("/api/admin/scores")
+def admin_scores(request: Request, range: str = "7d", limit: int = 50):
+    require_admin(request)
+    if range not in RANGES:
+        raise HTTPException(400, "bad range")
+    days = RANGES[range]
+    start_ms = int(time.time() * 1000) - days * 86_400_000 if days else 0
+    limit = max(1, min(200, limit))
+    with db() as c:
+        rows = c.execute(
+            "SELECT ts,initials,score,wave,level,source,origin,sid FROM score_submits WHERE ts>=? ORDER BY ts DESC",
+            (start_ms,)).fetchall()
+        sids = {r["sid"] for r in rows if r["sid"]}
+        run_sids = set()
+        if sids:
+            q = ",".join("?" * len(sids))
+            run_sids = {r[0] for r in c.execute(
+                f"SELECT DISTINCT sid FROM events WHERE type='run_start' AND sid IN ({q})", tuple(sids))}
+        first_logged = c.execute("SELECT MIN(ts) FROM score_submits").fetchone()[0]
+    by_source, by_status = Counter(), Counter()
+    out = []
+    for r in rows:
+        st = _tracking_status(r["source"], r["sid"], run_sids)
+        by_source[r["source"]] += 1
+        by_status[st] += 1
+        if len(out) < limit:
+            out.append({"ts": r["ts"], "initials": r["initials"], "score": r["score"], "wave": r["wave"],
+                        "level": r["level"], "source": r["source"], "origin": r["origin"], "status": st})
+    return {"range": range, "logging_started_at": first_logged, "total": len(rows),
+            "by_source": dict(by_source), "by_status": dict(by_status), "recent": out}
+
+
+@router.get("/api/admin/sessions")
+def admin_sessions(request: Request, limit: int = 50):
+    require_admin(request)
+    limit = max(1, min(200, limit))
+    with db() as c:
+        sids = [r[0] for r in c.execute(
+            "SELECT sid FROM events GROUP BY sid ORDER BY MIN(ts) DESC LIMIT ?", (limit,))]
+        if not sids:
+            return {"sessions": []}
+        q = ",".join("?" * len(sids))
+        rows = c.execute(
+            f"SELECT ts,type,vid,sid,device,orient,ref,data FROM events WHERE sid IN ({q}) ORDER BY ts", tuple(sids)
+        ).fetchall()
+    S = {}
+    for r in rows:
+        d = json.loads(r["data"] or "{}")
+        s = S.setdefault(r["sid"], {"sid": r["sid"], "vid": r["vid"], "start": r["ts"], "end": r["ts"],
+                                    "device": r["device"], "orient": r["orient"], "ref": "", "returning": False,
+                                    "runs": 0, "runs_ended": 0, "best_wave": None, "best_score": None,
+                                    "play_secs": 0, "hs_submits": 0, "reasons": Counter(), "inputs": Counter()})
+        s["end"] = max(s["end"], r["ts"])
+        t = r["type"]
+        if t == "visit":
+            s["ref"] = s["ref"] or r["ref"]
+            s["returning"] = s["returning"] or bool(d.get("returning"))
+        elif t == "run_start":
+            s["runs"] += 1
+            s["inputs"][d.get("input", "unknown")] += 1
+        elif t == "run_end":
+            s["runs_ended"] += 1
+            s["reasons"][d.get("reason", "unknown")] += 1
+            s["play_secs"] += d.get("secs", 0) or 0
+            if d.get("wave") is not None:
+                s["best_wave"] = max(s["best_wave"] or 0, d["wave"])
+            if d.get("score") is not None:
+                s["best_score"] = max(s["best_score"] or 0, d["score"])
+        elif t == "hs_submit":
+            s["hs_submits"] += 1
+    out = []
+    for sid in sids:
+        s = S.get(sid)
+        if not s:
+            continue
+        s["duration_secs"] = round((s["end"] - s["start"]) / 1000, 1)
+        s["reasons"] = dict(s["reasons"])
+        s["inputs"] = dict(s["inputs"])
+        out.append(s)
+    return {"sessions": out}
 
 
 # ---------------------------------------------------------------- KPIs
