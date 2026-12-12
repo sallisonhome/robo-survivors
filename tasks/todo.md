@@ -1,3 +1,11 @@
+# Modernize v2: presentation
+
+- [x] Audit baseline and document scope in modernize-plan.md
+- [ ] Separate initials countdown and verify submission
+- [ ] Improve title and pause legibility
+- [ ] Separate crowded HUD elements
+- [ ] Review evidence and request PR approval
+
 # Admin portal (feat/admin-portal) — 2026-10-22
 
 Requested: admin portal on robosurvivors.com for visits, sessions and engagement KPIs; password supplied by user.
