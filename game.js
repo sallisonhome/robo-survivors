@@ -1383,9 +1383,8 @@ function checkScoreQualifies(score) {
   // Also qualifies for daily/weekly if it would make those top 10
   const now = Date.now();
   const todayStart = new Date(); todayStart.setHours(0,0,0,0);
-  const weekStart = new Date(); weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1); weekStart.setHours(0,0,0,0);
   const dailyScores = game.highScores.filter(s => s.timestamp >= todayStart.getTime()).sort((a,b) => b.score - a.score);
-  const weeklyScores = game.highScores.filter(s => s.timestamp >= weekStart.getTime()).sort((a,b) => b.score - a.score);
+  const weeklyScores = getFilteredScores(1, now);
   if (dailyScores.length < 25 || score > dailyScores[dailyScores.length - 1].score) return true;
   if (weeklyScores.length < 25 || score > weeklyScores[weeklyScores.length - 1].score) return true;
   return false;
@@ -5149,19 +5148,44 @@ function drawAttractDemo(ctx) {
   ctx.globalAlpha = 1;
 }
 
-function getFilteredScores(tier) {
-  const now = Date.now();
+const newYorkClock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric',
+  hour: 'numeric', hourCycle: 'h23',
+});
+let cachedWeekHour = null, cachedWeekStart = 0;
+
+function weeklyStartNY(now) {
+  // Boards redraw every frame. New York midnight always falls on a UTC hour.
+  const hour = Math.floor(now / 3600000);
+  if (hour === cachedWeekHour) return cachedWeekStart;
+
+  const date = {};
+  for (const part of newYorkClock.formatToParts(now)) date[part.type] = Number(part.value);
+  // UTC arithmetic here is only for calendar dates. Sunday is six days after Monday.
+  const day = new Date(Date.UTC(date.year, date.month - 1, date.day));
+  const daysSinceMonday = (day.getUTCDay() + 6) % 7;
+  const mondayNoonUTC = Date.UTC(date.year, date.month - 1, date.day - daysSinceMonday, 12);
+  // At 12:00 UTC it's 07:00 or 08:00 on that same Monday in New York.
+  // Use Monday's offset, not today's: a Sunday DST change can separate them.
+  const localHour = newYorkClock.formatToParts(mondayNoonUTC).find(part => part.type === 'hour');
+  cachedWeekStart = mondayNoonUTC - Number(localHour.value) * 3600000;
+  cachedWeekHour = hour;
+  return cachedWeekStart;
+}
+
+function getFilteredScores(tier, now = Date.now()) {
   const todayStart = new Date(); todayStart.setHours(0,0,0,0);
-  const weekStart = new Date(); weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1); weekStart.setHours(0,0,0,0);
   
   let filtered;
   switch (tier) {
     case 0: // daily
       filtered = game.highScores.filter(s => s.timestamp >= todayStart.getTime());
       break;
-    case 1: // weekly
-      filtered = game.highScores.filter(s => s.timestamp >= weekStart.getTime());
+    case 1: { // weekly
+      const weekStart = weeklyStartNY(now);
+      filtered = game.highScores.filter(s => s.timestamp >= weekStart);
       break;
+    }
     case 2: // all-time
     default:
       filtered = [...game.highScores];
