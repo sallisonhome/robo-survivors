@@ -1,4 +1,4 @@
-# ROBO SURVIVORS: v2 presentation pass
+# ROBO SURVIVORS: v2 modernization
 
 Baseline: 7617e48. Line references below are to game.js at that commit.
 No build step, backend changes, new dependencies, release or merge.
@@ -52,6 +52,55 @@ No build step, backend changes, new dependencies, release or merge.
    before changing qualification or display. Small effort, high fairness
    risk. Test Sun/Mon rollover, DST, ties and qualification vs displayed ranks.
 
+## Engineering and accessibility candidates
+
+6. **MINOR: measured rendering work.** drawEnemies (1932) visits the entire
+   arena and 4063–4068 allocate two arrays per active tick. Profile a seeded
+   heavy wave before/after; cull off-camera drawing only, preserve RNG and
+   flash decay and compare exact frame pixels. Medium effort/risk.
+7. **MINOR: HiDPI.** 6270–6273 use CSS resolution even at DPR 3. Bound
+   backing pixels, preserve world, HUD and touch coordinates including the
+   transform at 6720. Medium effort/risk. Check DPR 1/2/3, rotate, frame cost.
+8. **MINOR: opt-in reduced effects.** Shake at 4091 and flashes at 3838 and
+   6726 are full strength. Respect OS motion preference; consider a compact
+   pause panel for shake, flashes, tint and volume, no saved settings.
+   Medium effort/risk. Verify defaults, toggles and restored effects, Stompy
+   voice bypasses master gain (3618). No new menu routes.
+9. **MINOR: gesture audio.** startGame (6238) runs inside the frame loop,
+   not the initiating gesture. Prime on gesture and retry interrupted audio
+   on foreground. Small effort, moderate risk. Test suspended context,
+   background and WebKit, no changes to samples.
+10. **MINOR: timing and feedback.** Inspect frame-counted flashes and shake
+    (1954, 4091, 6726), keep fixed simulation and input polling. Medium
+    effort/risk. Compare 60/120 Hz decay, input-to-frame and pause. Do not
+    add particles that consume simulation RNG or pool capacity.
+11. **MINOR: viewport safety.** Inspect resize and redundant listeners
+    (6269–6282), keep browser-inset defaults unless physical notch evidence
+    warrants extending into unsafe areas. Small effort, moderate risk.
+    Test orientation, browser fullscreen resize and touch coordinates.
+
+## Other options requiring approval
+
+12. **MAJOR: optional CRT/bloom.** Add a cabinet look. Medium effort/risk:
+    art and GPU load; compare readability and frame cost with effects off/on.
+13. **MAJOR: adaptive synth music.** Build tension on brain waves. Medium
+    effort/risk: audio identity; test mix against cues and background resume.
+14. **MAJOR: spawner and upgrade pair.** Introduce new counterplay. Large
+    effort/high risk: roster and balance; compare survival and scoring curves.
+15. **MAJOR: cosmetic rescue milestones.** Reward repeated rescues. Large
+    effort/medium risk: progression and persistence; test old saves and resets.
+16. **MAJOR: seeded daily challenge.** Same starting conditions per day.
+    Large effort/high risk: RNG and ranking; verify deterministic replays
+    across engines, refresh boundaries and separate boards.
+17. **MAJOR: achievement cabinet.** Showcase feats. Medium effort/risk:
+    menu and storage; test once-only awards, offline and reset.
+18. **MAJOR: haptics.** Optional tactile cues. Small effort/medium risk:
+    device feedback; check supported controllers and no-API fallback.
+19. **MAJOR: timed rescue sprint.** Short-session mode. Large effort/high
+    risk: scoring and waves; verify timers and leaderboard isolation.
+20. **MAJOR: CrazyGames parity.** Port approved changes separately. Medium
+    effort/high risk: platform integration; test platform lifecycle and data isolation.
+
 ## Verification
 
 Use localhost with tracking enabled, never production submissions. Baseline
@@ -60,5 +109,5 @@ iPhone 14 emulation exercised starting, movement or dash, Esc pause, pointer
 quit, restart, lethal damage, initials and submission. Per session: two
 run_start, two run_end, one hs_submit, matching score sid, no page errors.
 Repeat after each change, inspect screenshots and run qa_game and qa_reliable
-(offline, 503s, reload and visibility). No performance claims or tuning in
-this batch. Keep screenshots and test fixtures outside the public repository.
+(offline, 503s, reload and visibility). Report measured performance with
+fixture conditions. Keep screenshots and test fixtures outside the public repository.
