@@ -6,7 +6,7 @@
 - [x] Improve title and pause legibility
 - [x] Separate crowded HUD elements
 - [x] Measure heavy scene and cull rendering without changing RNG
-- [ ] Evaluate HiDPI and orientation changes
+- [x] Bound HiDPI resolution, preserve logical coordinates and check rotation
 - [ ] Evaluate accessible effects, audio and browser lifecycle
 - [ ] Review evidence and request PR approval
 

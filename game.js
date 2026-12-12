@@ -6287,12 +6287,20 @@ function init() {
   game.canvas = document.getElementById('gameCanvas');
   game.ctx = game.canvas.getContext('2d');
   
-  // Set canvas size
+  // Simulation, menus and pointer events stay in CSS pixels. Limit extra
+  // backing-store work to 2x per axis and roughly one 4K frame.
+  let scaleX = 1, scaleY = 1;
   function resize() {
-    game.canvas.width = window.innerWidth;
-    game.canvas.height = window.innerHeight;
-    game.width = game.canvas.width;
-    game.height = game.canvas.height;
+    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    const scale = Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(8294400 / (w * h))));
+    game.width = w;
+    game.height = h;
+    game.canvas.width = Math.round(w * scale);
+    game.canvas.height = Math.round(h * scale);
+    scaleX = game.canvas.width / w;
+    scaleY = game.canvas.height / h;
+    game.ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+    if (Touch.active) Touch.resize();
   }
   
   // Same resize for ALL platforms — no special mobile layout code
@@ -6300,8 +6308,6 @@ function init() {
   if (overlay) overlay.style.display = 'none';
   resize();
   window.addEventListener('resize', resize);
-  if (Touch.active) Touch.resize();
-  window.addEventListener('resize', () => { if (Touch.active) Touch.resize(); });
   
   Input.init();
   Touch.init();
@@ -6746,7 +6752,7 @@ function init() {
     // Touch controls overlay (drawn in screen space, not world space)
     if (Touch.active) {
       ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0); // reset any camera transforms
+      ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       Touch.draw(ctx);
       ctx.restore();
     }
