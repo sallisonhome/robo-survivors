@@ -50,19 +50,18 @@ function createArena(overlay) {
       float outer=max(cell.x,cell.y);
       float inner=min(cell.x,cell.y);
       float noise=fract(dot(tile,vec2(.219,.631)));
-      vec3 c=mix(vec3(.029,.048,.094),vec3(.053,.092,.153),noise*.46+.35);
-      c+=vec3(.013,.021,.039)*(1.-outer/64.);
-      c*=1.-.52*smoothstep(61.,64.,outer);
-      c+=vec3(.032,.051,.077)*(1.-smoothstep(.2,1.3,abs(outer-60.)));
-      if(outer+inner>111.) c*=.61;
-      if(outer>56. && inner<11.) c+=vec3(.01,.014,.025);
-      if(outer>57. && outer<60. && inner<6.) c+=vec3(.023,.16,.24);
-      if(outer>57. && inner>57.) c+=vec3(.02,.23,.32);
-      if(outer<5. && inner<1.) c+=vec3(.04,.065,.09);
+      vec3 c=mix(vec3(.021,.033,.071),vec3(.031,.05,.094),noise*.42+.3);
+      c+=vec3(.005,.011,.021)*(1.-outer/64.);
+      c*=1.-.28*smoothstep(61.,64.,outer);
+      c+=vec3(.009,.023,.036)*(1.-smoothstep(.2,1.3,abs(outer-62.)));
+      if(outer>60. && inner<5.) c+=vec3(.008,.044,.061);
+      if(outer>61. && inner>61.) c+=vec3(.01,.07,.09);
+      if(outer<4. && inner<1.) c+=vec3(.016,.031,.044);
+      c*=1.-.82*dot(uv-.5,uv-.5);
       if(edge<0.) c=vec3(.004,.01,.024);
       if(edge<20. && edge>6.) c+=vec3(.04,.16,.21)*step(.5,fract((p.x+p.y)/25.));
       c+=vec3(.02,.86,1.)*(1.-smoothstep(1.,3.,abs(edge-3.))+.24*exp(-.04*abs(edge)));
-      frag=vec4(c*(1.-.55*dot(uv-.5,uv-.5)),1);
+      frag=vec4(c,1);
     }`);
   // Orthographic camera, 60 degrees above the floor. Divide the projected
   // vertical axis by sin(60) so XY floor angles and the original HUD coincide.

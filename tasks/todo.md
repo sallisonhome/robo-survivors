@@ -1,3 +1,13 @@
+# Prototype: device playtest polish
+
+- [x] Quiet arena and compare 521-enemy fixtures.
+- [ ] Scale all eight weapon visuals and audio by level.
+- [ ] Give Stompy a heavier entrance and stride.
+- [ ] Stage bomb shockwave and disintegration without a blown-out center.
+- [ ] Label upgrade levels consistently in both renderers.
+- [ ] Bring 3D projectile and weapon effects into attract mode.
+- [ ] Check parity and lifecycle per item, then retries and tier costs.
+
 # Prototype: optional 60-degree arena renderer
 
 - [x] Preserve simulation, input, HUD and overlay geometry; add WebGL2 and fallback.
