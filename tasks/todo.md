@@ -2,7 +2,7 @@
 
 - [x] Quiet arena and compare 521-enemy fixtures.
 - [x] Scale all eight weapon visuals and audio by level.
-- [ ] Give Stompy a heavier entrance and stride.
+- [x] Give Stompy a heavier entrance and stride.
 - [ ] Stage bomb shockwave and disintegration without a blown-out center.
 - [ ] Label upgrade levels consistently in both renderers.
 - [ ] Bring 3D projectile and weapon effects into attract mode.

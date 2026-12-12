@@ -899,6 +899,7 @@ const SFX = {
     playTone(400, 0.06, 'sine', 0.06, 1200, 0.04);
   },
   stompyTransform() {
+    if (arena) arena.sound('stompy', 8);
     // Massive powering-up sound
     playTone(80, 0.3, 'sawtooth', 0.2, 400);
     playTone(200, 0.25, 'square', 0.12, 800, 0.1);
@@ -4120,6 +4121,11 @@ function drawWorld(ctx) {
     shakeY = Math.cos(game.time * 37) * intensity;
   }
   
+  // Camera-only kick; project both canvases with the same offset.
+  if (arena && stompyActive) {
+    const age = 30 - stompyTimer;
+    shakeY += 19 * Math.sin(age * 28) * Math.exp(-age * 7) * effects.shake;
+  }
   ctx.translate(-game.camX + shakeX, -game.camY + shakeY);
   if (arena && arena.draw(shakeX, shakeY)) {
     // These layers already use the floor's exact XY projection. Preserve the

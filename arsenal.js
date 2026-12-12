@@ -8,7 +8,7 @@ function createArenaSound() {
     shockwave:[179,36,.36,.13,.14], lightning:[3100,470,.16,.47,.095],
     flame:[150,69,.38,.89,.11], spread:[365,81,.13,.52,.09],
     mines:[745,1660,.11,.03,.065], plasma:[480,114,.28,.07,.095],
-    blast:[144,34,.38,.45,.16]
+    blast:[144,34,.38,.45,.16], stompy:[119,31,.65,.16,.56]
   };
   const buffers=new Map(), last=new Map();
   let playing=0;
@@ -273,6 +273,21 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
       ctx.restore();
     }
     for(const arc of state.lightning.arcs)bolt(ctx,arc,level('lightning'));
+    if(stompyActive){
+      const age=30-stompyTimer;
+      for(let j=0;j<3-tier;j++){
+        const f=(age-.1*j)/.85;
+        if(f>=0 && f<1)circle(ctx,p.x,p.y,54+f*220,'#ffb225',5-j,(1-f)*.72);
+      }
+      if(age<1.38){
+        ctx.globalAlpha=Math.min(1,(1.38-age)*4);
+        ctx.font='bold 21px "Press Start 2P", monospace';
+        ctx.lineWidth=7;ctx.strokeStyle='#150c15';ctx.fillStyle='#ffdb38';
+        ctx.textAlign='center';
+        ctx.strokeText('STOMPY!',p.x,p.y+73);
+        ctx.fillText('STOMPY!',p.x,p.y+73);
+      }
+    }
     ctx.restore();
   }
   return {prepare,irradiance,overlay,sound};

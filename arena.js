@@ -301,20 +301,56 @@ function createArena(overlay) {
     box(x,y-20,8,13,4,2,0x3fff9a,.9);
     box(x,y-20,8,4,13,2,0x3fff9a,.9);
   }
+  function colossus(x,y){
+    const age=30-stompyTimer, moving=Math.hypot(Input.moveX,Input.moveY)>.01;
+    const gait=moving?Math.sin(game.runTime*tau):0;
+    const dip=9*Math.exp(-age*4)*Math.sin(age*20)-4*Math.abs(gait);
+    const z=53+dip;
+    for(const side of [-1,1]){
+      const stride=gait*side, footX=x+side*23, footY=y+18+stride*16;
+      const lift=Math.max(0,stride)*17;
+      shadow(footX,footY,32);
+      box(footX,footY,10+lift,29,38,19,dark);
+      box(footX,footY+8,19+lift,28,23,13,0xe87505);
+      box(footX,footY+17,25+lift,21,4,3,0xffda37,.4);
+      plate(footX,footY-8,30+lift,24,28,22,metal);
+      const arm=x+side*49, ay=y-stride*11;
+      box(arm,ay+8,32+dip,25,33,31,0xb05008);
+      box(arm,ay+23,28+dip,27,19,23,metal);
+      for(let j=-1;j<=1;j++)box(arm+7*j,ay+25,39+dip,5,13,6,0xed9412);
+      plate(arm,ay,z+5,35,40,44,0xff9905);
+      box(arm,ay,z+28,23,24,6,0x293549);
+      for(let j=-1;j<=1;j++)box(arm,ay+j*7,z+32,18,3,3,0xff7812,.55);
+      plate(x+side*27,y-19,z+15,15,16,35,metal);
+      dome(x+side*27,y-19,z+34,10,11,6,0xff5200,.8);
+    }
+    plate(x,y,z,81,56,51,0xf57c04);
+    box(x,y+19,z+16,53,13,22,dark);
+    for(const side of [-1,1])box(x+side*18,y+18,z+29,37,8,6,0xffcb24,.2,-side*.36);
+    plate(x,y+19,z+30,17,15,8,white,.8);
+    plate(x,y-4,z+33,42,37,24,0xffb513);
+    box(x,y+3,z+44,36,13,7,0x230f18);
+    for(const side of [-1,1])box(x+side*8,y+4,z+48,13,4,3,0xff2810,1,-side*.18);
+    if(age<.72){
+      const f=age/.72;
+      for(let j=0;j<28-tier*10;j++){
+        const a=j*2.4,r=42+f*(80+32*Math.sin(j*17)),size=7*(1-f);
+        box(x+Math.cos(a)*r,y+Math.sin(a)*r,2+Math.sin(f*Math.PI)*32,
+          size,size,size,j%3?metal:0xff9621,.1,a+f*8);
+        if(tier===0)light(x+Math.cos(a)*r,y+Math.sin(a)*r,26*(1-f),0x382315);
+      }
+    }
+  }
   function hero(p,t){
     const {x,y,facing:a}=p;
     const pulse=Math.sin(t*6);
-    const size=stompyActive?69:23;
+    const size=stompyActive?76:23;
     const col=stompyActive?0xffb01a:cyan;
     shadow(x,y,size*1.6);
     ring(x,y,size*1.13+pulse,p.dashCooldown<=0?0xffcd34:cyan,2,32);
     light(x,y,size*2.4,stompyActive?0x834200:0x006c99);
     if(stompyActive){
-      walker(x,y,size,col,Math.sin(t*12)*6,true);
-      for(const side of [-1,1]){
-        box(x+side*39,y+16,39,21,27,32,0xff7800);
-        box(x+side*15,y+5,88,17,8,5,0xf22709,.8);
-      }
+      colossus(x,y);
     }else{
       for(const side of [-1,1]){
         box(x+side*6,y+side*Math.sin(t*13)*2,4,8,11,8,metal);
