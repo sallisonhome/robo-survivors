@@ -6366,10 +6366,49 @@ function pauseEffects(ctx) {
 }
 
 let arena = null;
+// Optional device benchmark. Sample only uninterrupted live play at one tier.
+function createFrameMeter() {
+  const frames = [];
+  let tier = '', stats = '', elapsed = 0;
+  return (ctx, delta) => {
+    const active = game.state === 'playing' && !document.hidden;
+    const current = arena ? '3D ' + arena.quality.toUpperCase() : '2D';
+    if (!active || tier !== current) {
+      tier = active ? current : '';
+      frames.length = 0;
+      elapsed = 0;
+      stats = 'sampling...';
+      if (!active) return;
+    } else if (delta > 0) {
+      frames.push(delta);
+      if (frames.length > 120) frames.shift();
+      elapsed += delta;
+      if (elapsed >= 500) {
+        elapsed = 0;
+        const sorted = frames.slice().sort((a, b) => a - b);
+        const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+        const fps = 1000 * frames.length / frames.reduce((a, b) => a + b, 0);
+        stats = fps.toFixed(1) + ' fps  p95 ' + p95.toFixed(1) + ' ms';
+      }
+    }
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 5, 14, .9)';
+    ctx.fillRect(12, 54, 230, 20);
+    ctx.font = 'bold 12px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#a2f7ff';
+    ctx.fillText(tier + '  ' + stats, 16, 64, 222);
+    ctx.restore();
+  };
+}
+
 function init() {
   game.canvas = document.getElementById('gameCanvas');
   game.ctx = game.canvas.getContext('2d');
-  if (new URLSearchParams(location.search).get('render') !== '2d' && typeof createArena === 'function') {
+  const options = new URLSearchParams(location.search);
+  const frameMeter = options.get('perf') === '1' ? createFrameMeter() : null;
+  if (options.get('render') !== '2d' && typeof createArena === 'function') {
     try { arena = createArena(game.canvas); }
     catch (error) { console.warn('3D unavailable; using 2D.', error); }
   }
@@ -6869,6 +6908,7 @@ function init() {
     
     // Smart bomb visual effect (expanding rings + flash)
     drawSmartBombEffect(ctx);
+    if (frameMeter) frameMeter(ctx, delta);
     
     requestAnimationFrame(gameLoop);
   }
