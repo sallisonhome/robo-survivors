@@ -98,3 +98,20 @@ The original playNoise samples Math.random and shares a voice limit with
 playTone. Adding even a deterministic tone to that pool can suppress later
 noise calls and change the simulation. Give new presentation layers their
 own budget and private noise generator, connecting to the same SFX bus.
+
+## 2026-12-12: Audio-on parity needs loaded samples and a frozen clock
+
+With audio initialized, two things make the simulation depend on wall-clock
+timing, in the old code as well as new: playSample falls back to procedural
+noise (Math.random) until rescue/smartbomb/wave5 WAVs finish decoding, and
+playNoise frees MAX_CONCURRENT_SFX slots only when sounds actually end. A parity
+run that skips these flips the RNG stream at random (base vs base differed).
+Wait for sampleBuffers to load and suspend audioCtx before stepping the loop,
+then repeat the run several times. Keep new audio layers off both paths.
+
+## 2026-12-12: Loop points in mp3 must sit inside identical audio
+
+WebKit's decodeAudioData keeps ~42 ms of mp3 encoder padding that Chromium
+trims, so every timestamp shifts. Put loopStart/loopEnd inside a region where
+both sides are sample-identical copies (here 0.1 s past the crossfade seam),
+and render the loop with OfflineAudioContext on both engines to check the seam.

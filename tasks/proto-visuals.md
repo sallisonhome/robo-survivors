@@ -188,3 +188,23 @@ WebKit DPR 1 separately because the first pass overlapped other QA.
 
 No 3D tier met a 16.7 ms frame budget here. Host load and software rendering
 can dominate these timings. They do not predict phone or desktop GPU speed.
+
+
+## Stompy voice and tension music (2026-12-12)
+
+- Voice: ElevenLabs-designed "Warlord 2" (user's pick from the audition). The
+  account's 30 custom-voice slots are full, so the three lines are cut from the
+  approved preview take at STT-verified word boundaries rather than re-generated.
+  Files: stompy-{activated,smash,stomping}-{mech,raw}.mp3. Mech FX is the default;
+  `?voice=raw` loads the dry take for comparison.
+- Loudness: every line is -16 LUFS with peaks below -1.5 dBFS and plays at unity
+  gain (STOMPY_VOICE_GAIN). The old WAVs needed 8x; the callouts clipped by about 5 dB
+  and the activation sat about 9 dB below them.
+- Music: ElevenLabs "Pulse" bed (stompy-music.mp3), on its own source through
+  musicGain (so the Sound setting applies). It fades in on activation, drops out
+  while paused, game over or in the demo, fades over Stompy's final 2.5 s, and
+  stops when Stompy ends or the run resets. The loop seam is a beat-matched 1.5 s
+  crossfade appended after the untouched track.
+- QA: lifecycle (activate, pause, resume, level-up, fade, end, game over, reset,
+  demo) on Chromium and WebKit in 2D and 3D, mech and raw; offline-rendered loop
+  seam on both engines; audio-on replay parity, 3 of 3 runs on both engines.

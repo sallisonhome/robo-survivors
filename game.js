@@ -629,6 +629,7 @@ function initAudio() {
   loadSample('wave5', 'wave5.wav');
   // Load Stompy voice samples
   stompyVoices.loadSamples();
+  stompyMusic.load();
 }
 
 function loadSample(name, url) {
@@ -3604,6 +3605,77 @@ let stompyTimer = 0;
 let stompyVoiceTimer = 0; // countdown to next stompy callout
 let stompyVoiceIndex = 0; // alternates between callouts
 
+// Voice files are loudness-matched (-16 LUFS, peak below -1.5 dBFS), so they play at unity gain.
+const STOMPY_VOICE_GAIN = 1.0;
+
+// ---- STOMPY TENSION MUSIC ----
+// Presentation only: runs on its own source and the music bus, never touches the
+// SFX voice pool or Math.random, so the simulation is unchanged.
+// Fades in on activation, out over the last seconds, and drops out when paused or the run ends.
+const stompyMusic = {
+  _buffer: null,
+  _src: null,
+  _gain: null,
+  _target: -1,
+  LEVEL: 0.8,          // on top of musicGain (0.3) and masterGain (0.9)
+  LOOP_START: 5.5286,  // seconds; seam is crossfaded into the file after the original ending.
+                       // Both points sit 0.1 s past the seam so mp3 decoder padding (WebKit ~42 ms) still lands on identical audio.
+  LOOP_END: 31.6408,
+  FADE_OUT_LAST: 2.5,  // fade over Stompy's final seconds
+  load() {
+    fetch('stompy-music.mp3')
+      .then(r => r.arrayBuffer())
+      .then(buf => audioCtx.decodeAudioData(buf))
+      .then(decoded => { this._buffer = decoded; })
+      .catch(() => { /* music is optional */ });
+  },
+  _start() {
+    if (!audioCtx || !this._buffer || this._src) return;
+    this._gain = audioCtx.createGain();
+    this._gain.gain.value = 0;
+    this._gain.connect(musicGain);
+    const src = audioCtx.createBufferSource();
+    src.buffer = this._buffer;
+    src.loop = true;
+    src.loopStart = this.LOOP_START;
+    src.loopEnd = this.LOOP_END;
+    src.connect(this._gain);
+    src.start();
+    this._src = src;
+    this._target = -1;
+  },
+  _stop() {
+    if (!this._src) return;
+    const src = this._src, gain = this._gain;
+    this._src = null; this._gain = null; this._target = -1;
+    const t = audioCtx.currentTime;
+    gain.gain.cancelScheduledValues(t);
+    gain.gain.setTargetAtTime(0, t, 0.15);
+    try { src.stop(t + 0.8); } catch (e) { /* already stopped */ }
+    src.onended = () => { try { gain.disconnect(); } catch (e) {} };
+  },
+  // Called once per rendered frame.
+  sync() {
+    if (!audioCtx || !musicGain) return;
+    const audible = stompyActive && (game.state === 'playing' || game.state === 'levelup');
+    if (!stompyActive) { this._stop(); return; }
+    if (!this._src) {
+      if (!audible) return; // don't start while paused or in the demo
+      this._start();
+      if (!this._src) return;
+    }
+    let target = audible ? this.LEVEL : 0;
+    if (audible && stompyTimer < this.FADE_OUT_LAST) target *= Math.max(0, stompyTimer / this.FADE_OUT_LAST);
+    target = Math.round(target * 100) / 100;
+    if (target !== this._target) {
+      const t = audioCtx.currentTime;
+      // Quick fade-in on start, gentle elsewhere.
+      this._gain.gain.setTargetAtTime(target, t, this._target < 0 ? 0.12 : 0.08);
+      this._target = target;
+    }
+  },
+};
+
 // ---- STOMPY VOICE SYSTEM ----
 // Uses pre-generated AI voice WAV samples for cinematic quality
 const stompyVoices = {
@@ -3614,10 +3686,12 @@ const stompyVoices = {
   async loadSamples() {
     if (this._loaded) return;
     this._loaded = true;
+    // Warlord voice (ElevenLabs). Mech FX is the default; ?voice=raw compares the dry take.
+    const variant = new URLSearchParams(location.search).get('voice') === 'raw' ? 'raw' : 'mech';
     const files = {
-      activated: 'stompy-activated.wav',
-      stomping: 'stompy-stomping.wav',
-      smash: 'stompy-smash.wav',
+      activated: `stompy-activated-${variant}.mp3`,
+      stomping: `stompy-stomping-${variant}.mp3`,
+      smash: `stompy-smash-${variant}.mp3`,
     };
     for (const [key, file] of Object.entries(files)) {
       try {
@@ -3677,7 +3751,7 @@ const stompyVoices = {
     if (sfxGain) sfxGain.gain.value = 0.15;
     // Bass impact first, then voice
     this._bassImpact();
-    this._play('activated', 8.0); // 8x volume, direct to destination
+    this._play('activated', STOMPY_VOICE_GAIN);
   },
   
   speakCallout(text) {
@@ -3686,7 +3760,7 @@ const stompyVoices = {
     // Bass impact + voice
     this._bassImpact();
     const key = text.includes('Smash') ? 'smash' : 'stomping';
-    this._play(key, 8.0); // 8x volume, direct to destination
+    this._play(key, STOMPY_VOICE_GAIN);
   },
 };
 
@@ -6647,6 +6721,7 @@ function init() {
       accumulator -= TICK_RATE;
     }
     
+    stompyMusic.sync();
     // Per-frame input (outside fixed timestep for snappy 1:1 response)
     const frameDt = delta / 1000;
     if (game.state === 'levelup') updateLevelUpInput(frameDt);
