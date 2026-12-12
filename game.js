@@ -842,21 +842,25 @@ const SFX = {
   },
   // ---- WEAPON EFFECT SOUNDS ----
   orbitalHit() {
+    if (arena) arena.sound('orbital');
     // Crystalline chime when orb hits
     playTone(1800 + randF(-100, 100), 0.03, 'sine', 0.06, 1200);
   },
   missilelaunch() {
+    if (arena) arena.sound('missiles');
     // Whoosh + ignition
     playTone(600, 0.05, 'sawtooth', 0.08, 400);
     playNoise(0.03, 0.04);
   },
   shockwaveBlast() {
+    if (arena) arena.sound('shockwave');
     // Deep concussive boom — feel it in your chest
     playTone(60, 0.18, 'sine', 0.25, 25);
     playTone(120, 0.15, 'square', 0.15, 40, 0.02);
     playNoise(0.12, 0.1, 0.04);
   },
   lightningCrackle() {
+    if (arena) arena.sound('lightning');
     // Electric crackling arc — aggressive sizzle, multiple fast pops
     playTone(2400 + randF(-200, 200), 0.025, 'square', 0.2, 1600);
     playTone(1800 + randF(-200, 200), 0.02, 'square', 0.15, 1000, 0.012);
@@ -864,27 +868,32 @@ const SFX = {
     playNoise(0.04, 0.08, 0.008);
   },
   flameWhoosh() {
+    if (arena) arena.sound('flame');
     // Rushing fire sound
     playNoise(0.06, 0.05);
     playTone(200, 0.04, 'sawtooth', 0.03, 100);
   },
   spreadBlast() {
+    if (arena) arena.sound('spread');
     // Shotgun scatter
     playTone(700, 0.03, 'square', 0.08, 400);
     playNoise(0.025, 0.06);
   },
   mineArm() {
+    if (arena) arena.sound('mines');
     // Click-beep when mine arms
     playTone(1500, 0.01, 'square', 0.06);
     playTone(2000, 0.01, 'square', 0.04, null, 0.02);
   },
   mineExplode() {
+    if (arena) arena.sound('blast', getWeaponLevel('mines'));
     // Heavy detonation — satisfying kaboom
     playTone(80, 0.18, 'square', 0.28, 25);
     playNoise(0.15, 0.2);
     playTone(50, 0.12, 'sine', 0.15, 20, 0.08);
   },
   plasmaFire() {
+    if (arena) arena.sound('plasma');
     // Energy beam charge + release
     playTone(200, 0.08, 'sawtooth', 0.1, 800);
     playTone(400, 0.06, 'sine', 0.06, 1200, 0.04);
@@ -2659,9 +2668,9 @@ function updateProjectiles(dt) {
   });
 }
 
-function drawProjectiles(ctx) {
+function drawProjectiles(ctx, enemyOnly = false) {
   // Player LASER bullets only (missiles/spread drawn by drawWeapons)
-  game.playerBullets.forEach(b => {
+  if (!enemyOnly) game.playerBullets.forEach(b => {
     if (b._type !== 'laser') return; // Skip non-laser bullets
     
     // Bright afterimage trail
@@ -4115,9 +4124,9 @@ function drawWorld(ctx) {
   if (arena && arena.draw(shakeX, shakeY)) {
     // These layers already use the floor's exact XY projection. Preserve the
     // original chain-lightning RNG calls before consuming Prog glitch RNG.
-    drawWeapons(ctx);
+    arena.weapons(ctx);
     arena.finishEnemies();
-    drawProjectiles(ctx);
+    drawProjectiles(ctx, true);
     drawWorldEffects(ctx);
     ctx.restore();
     return;

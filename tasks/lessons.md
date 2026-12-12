@@ -81,3 +81,10 @@ Mouse clicks target menus; there is no mouse aim. Treat an input method
 as a gameplay change, not a rendering fix. Check the actual input vectors
 against rendered floor positions, not just the camera formula. Also check
 the RNG stream: drawing a Prog consumes random numbers even offscreen.
+
+## 2026-12-12: Audio is coupled to gameplay randomness
+
+The original playNoise samples Math.random and shares a voice limit with
+playTone. Adding even a deterministic tone to that pool can suppress later
+noise calls and change the simulation. Give new presentation layers their
+own budget and private noise generator, connecting to the same SFX bus.

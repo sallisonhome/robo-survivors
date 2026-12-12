@@ -31,8 +31,9 @@ A small, local WebGL2 renderer uses four instanced solids, a tiled floor,
 directional and rim shading, emissive highlights, moving pools of light
 under shots and explosions, and a quarter-resolution bloom pass. The light
 pools illuminate the floor, not a per-pixel simulation of light on other
-robots. The original 2D canvas draws weapons, projectiles, particles,
-text, touch controls, HUD and menus, and owns all pointer input.
+robots. Weapon models share these meshes. The 2D canvas draws energy arcs,
+rings, enemy shots, particles, text, touch controls, HUD and menus, and
+owns all pointer input.
 
 I chose custom WebGL2 over Three.js because this fixed camera, four shapes
 and two post-processing passes fit in one script without a scene graph,
@@ -40,7 +41,7 @@ loader or runtime dependency. The cost is maintaining shader, buffer
 and fallback code ourselves. Revisit Three.js if the design needs rigged
 animation, authored models, shadows or more camera angles.
 
-Relative to ede3ab6, the added client payload including the optional meter
+At the first preview (344e55c), the added client payload relative to ede3ab6
 is **20,837 bytes raw / 7,718 bytes gzip** (per-file gzip -9n differences).
 Of this, arena.js is 18,718 / 6,954 bytes. Both modes fetch it; only 3D
 initializes it. No new remote dependencies, model files or textures.
@@ -113,3 +114,28 @@ rendering work, not overlay cost. Do not extrapolate to native Safari.
   seven scenes in each mode. These are seeded comparison fixtures, not
   organic runs. High tier was pinned, transient announcements cleared,
   and actors placed in view for the early and special-wave comparisons.
+
+## Playtest changes
+
+Dimmer blue floor nodes and lower-contrast seams retain motion cues.
+All eight WEAPONS entries run from level 1 to 8. Added an independent
+procedural voice per effect, scaling length, pitch and harmonic content
+with level. These use the existing SFX gain, not the original RNG or
+voice budget. No samples replaced. Medium and low reduce ornamental
+geometry, branches, particles and smoke.
+
+| Weapon | Visual progression | Additional sound |
+|---|---|---|
+| Orbital Shield | Larger satellites and curved trails | Ascending chime |
+| Homing Missiles | Finned bodies, exhaust, impact rings | Ignition rush and impact |
+| Shockwave Pulse | Widening double edge and segmented wake | Descending pressure hit |
+| Chain Lightning | Branches, halo, violet at the top, nearby armor and floor lit | Gated crackle |
+| Flame Trail | Taller layered tongues, drifting embers and smoke | Filtered roar |
+| Spread Shot | Longer gold tracers and larger light pools | Percussive snap |
+| Mine Layer | More studs, blinking lamp, pulsed blast perimeter | Arm tone and detonation |
+| Plasma Wave | Wider violet crests and afterimages | Swept harmonics |
+
+Mine blast rings read the placed object's radius, including the AOE
+multiplier at drop time: (50 + 12 × level) × multiplier. The separate
+40-unit proximity trigger is unchanged. A mine that expires naturally
+does not trigger the new blast animation.

@@ -129,6 +129,7 @@ function createArena(overlay) {
     }`);
 
   // A few immutable meshes, each with a reusable stream of transforms/materials.
+  let charge=0;
   function batch(vertices, pass = 0) {
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -151,8 +152,9 @@ function createArena(overlay) {
       }
       stream[offset++]=x; stream[offset++]=y; stream[offset++]=z;
       stream[offset++]=w; stream[offset++]=d; stream[offset++]=h;
-      stream[offset++]=(rgb>>16)/255; stream[offset++]=((rgb>>8)&255)/255;
-      stream[offset++]=(rgb&255)/255; stream[offset++]=emission;
+      stream[offset++]=(rgb>>16)/255+charge*.17;
+      stream[offset++]=((rgb>>8)&255)/255+charge*.46;
+      stream[offset++]=(rgb&255)/255+charge; stream[offset++]=emission;
       stream[offset++]=Math.cos(angle); stream[offset++]=Math.sin(angle);
     }
     add.flush=()=>{
@@ -186,6 +188,7 @@ function createArena(overlay) {
   const box=solid(4), plate=solid(8,.82), spike=solid(5,.02), dome=solid(8,.41);
   function light(x,y,r,color){spill(x,y,0,r*2,r*2,1,color,-1);}
   function shadow(x,y,w){shade(x+3,y+3,0,w*1.55,w*1.18,1,0,-1);}
+  const arsenal=createArsenal({box,plate,spike,dome,light,shadow});
   const metal=0x273049, dark=0x101628, white=0xdffaff, cyan=0x00dcff, pink=0xff174f;
   function walker(x,y,s,c,step,heavy=false){
     for(const side of [-1,1]){
@@ -362,7 +365,12 @@ function createArena(overlay) {
     const left=game.camX-sx,top=game.camY-sy,vw=game.width/game.camZoom,vh=game.height/game.camZoom;
     const visible=e=>e.x>=left-100 && e.y>=top-100 && e.x<=left+vw+100 && e.y<=top+vh+100;
     const t=game.time;
-    for(const e of game.enemies)if(e.active && visible(e))robot(e,t);
+    arsenal.prepare(tier,visible);
+    for(const e of game.enemies)if(e.active && visible(e)){
+      charge=arsenal.irradiance(e);
+      robot(e,t);
+      charge=0;
+    }
     for(const h of game.humans)if(h.alive && visible(h))survivor(h,t);
     if(game.player.alive)hero(game.player,t);
     game.gems.forEach(g=>{
@@ -371,14 +379,17 @@ function createArena(overlay) {
       spike(g.x,g.y,6,g.size*2,g.size*2,10,c,.58,t*2);
       light(g.x,g.y,14,c&0x3f3f3f);
     });
-    game.playerBullets.forEach(b=>{if(visible(b))light(b.x,b.y,43,b._type==='laser'?0x0089d4:0xdc6b22);});
     game.enemyBullets.forEach(b=>{if(visible(b))light(b.x,b.y,30,0xe6420a);});
-    for(const ex of weaponState.missiles.explosions)light(ex.x,ex.y,ex.radius*1.6,0xf45a15);
     if(game.smartBombFlash>0 && effects.flash)light(game.player.x,game.player.y,350,0x477f92);
-    let sparks=0;
+    // Several dozen particles can start on the same pixel. Limit additive
+    // spill locally instead of turning every detonation into a white disc.
+    const litCells=new Set();
     particles.forEach(p=>{
-      if(sparks<96 && p.life>p.maxLife*.5 && visible(p)){
-        light(p.x,p.y,18+p.life*30,0x301404);sparks++;
+      if(litCells.size<[96,48,20][tier] && p.life>p.maxLife*.5 && visible(p)){
+        const cell=Math.floor(p.x/24)+128*Math.floor(p.y/24);
+        if(litCells.has(cell))return;
+        litCells.add(cell);
+        light(p.x,p.y,18+p.life*30,0x301404);
       }
     });
     gl.bindFramebuffer(gl.FRAMEBUFFER,bloom?scene.f:null);
@@ -428,6 +439,8 @@ function createArena(overlay) {
   overlay.style.position='relative';
   overlay.before(canvas);
   return {
+    sound:arsenal.sound,
+    weapons:arsenal.overlay,
     get quality(){return tiers[tier];},
     frame(delta){
       if(failed)return;
