@@ -6470,7 +6470,9 @@ function init() {
     if (game.state === 'highscore_entry') updateHighScoreEntry(frameDt);
     
     // Pause trigger FIRST — before any menu handlers
-    if (game.state === 'playing' && (Input.gpJust(9) || Input.wasPressed('Escape'))) {
+    // The death animation still renders as playing until triggerGameEnd runs.
+    // Don't allow a quit/restart while that callback owns the current run.
+    if (game.state === 'playing' && game.player.alive && (Input.gpJust(9) || Input.wasPressed('Escape'))) {
       game.state = 'paused';
       game.pauseMenuSelection = 0;
       // CONSUME the input so the paused handler doesn't immediately read it
