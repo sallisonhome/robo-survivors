@@ -5,7 +5,7 @@
 - [x] Give Stompy a heavier entrance and stride.
 - [x] Stage bomb shockwave and disintegration without a blown-out center.
 - [x] Label upgrade levels consistently in both renderers.
-- [ ] Bring 3D projectile and weapon effects into attract mode.
+- [x] Bring 3D projectile and weapon effects into attract mode.
 - [ ] Check parity and lifecycle per item, then retries and tier costs.
 
 # Prototype: optional 60-degree arena renderer

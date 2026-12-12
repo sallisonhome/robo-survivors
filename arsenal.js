@@ -52,7 +52,7 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
   const sound=createArenaSound(), tau=Math.PI*2;
   const {cos,sin}=Math;
   const impacts=new WeakSet(), detonations=[];
-  let previous=[], mineList, tier, visible, t, state, level;
+  let previous=[], mineList, tier, visible, t, state, level, demo;
   let lastBomb=0;
   const lastEnemies=[], fractured=[];
 
@@ -92,10 +92,10 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
     }
   }
 
-  function shot(b){
+  function shot(b,type=b._type){
     if(!visible(b))return;
     const {x,y}=b,a=Math.atan2(b.vy,b.vx),dx=cos(a),dy=sin(a);
-    if(b._type==='missile'){
+    if(type==='missile'){
       const l=level('missiles'), r=6+l*.56;
       light(x-dx*r,y-dy*r,24+2*l,0xb73507);
       for(const side of [-1,1]){
@@ -112,7 +112,7 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
         light(x-dx*d,y-dy*d+sin(t*7+j)*2,w,0x292532);
       }
     }else{
-      const laser=b._type==='laser', l=laser?1:level('spread');
+      const laser=type==='laser', l=laser?1:level('spread');
       const c=laser?0x00baff:0xff9e0d, r=laser?11:4+l*.7;
       light(x,y,r*3,laser?0x005598:0x963807);
       box(x-dx*r*.6,y-dy*r*.6,3,r*2.5,3+l*.24,2,c,.52,a);
@@ -156,11 +156,55 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
     }
   }
 
+  // Silent attract-mode choreography uses the real AI's position and shots.
+  // Keep showcase data separate from the last run's pools and damage rules.
+  const trail=[], demoMines=[];
+  let lastTime=-1;
+  function showcase(){
+    const phase=Math.floor(t/2.5)%4, p=game.player;
+    const scene={
+      orbital:{angle:t*3.5}, lightning:{arcs:[]}, shockwave:{activeDuration:0},
+      flame:{trail}, mines:{placed:demoMines}, plasma:{waves:[]}, missiles:{explosions:[]}
+    };
+    if(t<lastTime || t-lastTime>.5){trail.length=0;demoMines.length=0;}
+    lastTime=t;
+    level=id=>id==='orbital' && phase!==0?0:5;
+    for(const b of demoBullets)shot(b,['laser','missile','laser','spread'][phase]);
+    if(phase===0 && t%.8<.18){
+      let from=p;
+      const targets=game.enemies.filter(e=>visible(e) && e.active && e.spawnTimer<=0)
+        .sort((a,b)=>dist(a.x,a.y,p.x,p.y)-dist(b.x,b.y,p.x,p.y));
+      for(const e of targets.slice(0,3)){
+        scene.lightning.arcs.push({x1:from.x,y1:from.y,x2:e.x,y2:e.y,life:.15*(1-t%.8/.18)});
+        from=e;
+      }
+    }
+    if(phase===1 && (!trail.length || t-trail[trail.length-1].born>.042)){
+      trail.push({x:p.x,y:p.y,born:t,maxLife:.8,radius:22});
+    }
+    while(trail.length && t-trail[0].born>=.8)trail.shift();
+    for(const seg of trail)seg.life=.8-(t-seg.born);
+    if(phase===2){
+      if(!demoMines.length || t-demoMines[demoMines.length-1].born>1){
+        demoMines.push({x:p.x,y:p.y,born:t,radius:110});
+      }
+      const progress=t%.95/.45;
+      if(progress<1)scene.shockwave={activeDuration:(1-progress)*.3,activeRadius:205*progress};
+    }
+    while(demoMines.length && t-demoMines[0].born>1.65)demoMines.shift();
+    for(const m of demoMines){m.pulseTimer=t-m.born;m.armed=m.pulseTimer>.5;}
+    if(phase===3)for(const dx of [-1,1]){
+      const age=t%.9;
+      scene.plasma.waves.push({x:p.x+dx*age*415,y:p.y,width:45,dirX:dx,dirY:0,life:1.8-2*age});
+    }
+    return scene;
+  }
   function prepare(detail,inView){
-    tier=detail;visible=inView;t=game.runTime;state=weaponState;level=getWeaponLevel;
-    rupture();
+    tier=detail;visible=inView;demo=game.state==='title';t=demo?game.attractTimer:game.runTime;
+    level=getWeaponLevel;state=demo?showcase():weaponState;
+    if(!demo)rupture();
     if(!game.player.alive)return;
-    game.playerBullets.forEach(shot);
+    if(!demo)game.playerBullets.forEach(b=>shot(b));
     const mines=state.mines.placed;
     if(mines!==mineList){
       previous=[];detonations.length=0;mineList=mines;
@@ -235,7 +279,9 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
     // Exactly the original ten jitter samples per live arc, in the same order.
     for(let j=1;j<6;j++){
       const f=j/6,r=12*(1-Math.abs(f-.5)*2);
-      points.push([a.x1+dx*f+randF(-r,r),a.y1+dy*f+randF(-r,r)]);
+      const jx=demo?r*sin(t*127+j*35):randF(-r,r);
+      const jy=demo?r*cos(t*97+j*19):randF(-r,r);
+      points.push([a.x1+dx*f+jx,a.y1+dy*f+jy]);
     }
     points.push([a.x2,a.y2]);
     ctx.beginPath();
@@ -313,8 +359,10 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
       }
       ctx.restore();
     }
+    // The old attract renderer also sampled any arcs left from the last run.
+    if(demo)for(let i=0;i<weaponState.lightning.arcs.length*10;i++)Math.random();
     for(const arc of state.lightning.arcs)bolt(ctx,arc,level('lightning'));
-    if(game.smartBombFlash>0){
+    if(!demo && game.smartBombFlash>0){
       const f=1-game.smartBombFlash/.4;
       const far=Math.hypot(game.width,game.height)/game.camZoom;
       const r=32+far*.78*(1-(1-f)**1.5);
@@ -342,7 +390,7 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
       }
       stroke(ctx,'#cbfbff',2,.7*alpha);
     }
-    if(stompyActive){
+    if(!demo && stompyActive){
       const age=30-stompyTimer;
       for(let j=0;j<3-tier;j++){
         const f=(age-.1*j)/.85;

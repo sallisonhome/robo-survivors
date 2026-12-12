@@ -344,12 +344,13 @@ function createArena(overlay) {
   function hero(p,t){
     const {x,y,facing:a}=p;
     const pulse=Math.sin(t*6);
-    const size=stompyActive?76:23;
-    const col=stompyActive?0xffb01a:cyan;
+    const giant=stompyActive && game.state!=='title';
+    const size=giant?76:23;
+    const col=giant?0xffb01a:cyan;
     shadow(x,y,size*1.6);
     ring(x,y,size*1.13+pulse,p.dashCooldown<=0?0xffcd34:cyan,2,32);
-    light(x,y,size*2.4,stompyActive?0x834200:0x006c99);
-    if(stompyActive){
+    light(x,y,size*2.4,giant?0x834200:0x006c99);
+    if(giant){
       colossus(x,y);
     }else{
       for(const side of [-1,1]){
@@ -409,13 +410,13 @@ function createArena(overlay) {
     }
     for(const h of game.humans)if(h.alive && visible(h))survivor(h,t);
     if(game.player.alive)hero(game.player,t);
-    game.gems.forEach(g=>{
+    if(game.state!=='title')game.gems.forEach(g=>{
       if(!visible(g))return;
       const c=parseInt(g.color.slice(1),16);
       spike(g.x,g.y,6,g.size*2,g.size*2,10,c,.58,t*2);
       light(g.x,g.y,14,c&0x3f3f3f);
     });
-    game.enemyBullets.forEach(b=>{if(visible(b))light(b.x,b.y,30,0xe6420a);});
+    if(game.state!=='title')game.enemyBullets.forEach(b=>{if(visible(b))light(b.x,b.y,30,0xe6420a);});
     // Several dozen particles can start on the same pixel. Limit additive
     // spill locally instead of turning every detonation into a white disc.
     const litCells=new Set();

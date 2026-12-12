@@ -4136,7 +4136,7 @@ function drawWorld(ctx) {
     // original chain-lightning RNG calls before consuming Prog glitch RNG.
     arena.weapons(ctx);
     arena.finishEnemies();
-    drawProjectiles(ctx, true);
+    if (game.state !== 'title') drawProjectiles(ctx, true);
     drawWorldEffects(ctx);
     ctx.restore();
     return;
@@ -5072,11 +5072,11 @@ function drawAttractDemo(ctx) {
   
   drawWorld(ctx);
   
-  // Draw demo bullets on top (in world space)
+  // In 3D the arena already rendered the same demo bullets.
   ctx.save();
   ctx.scale(game.camZoom, game.camZoom);
   ctx.translate(-game.camX, -game.camY);
-  for (const b of demoBullets) {
+  if (!arena) for (const b of demoBullets) {
     ctx.strokeStyle = C.laserGlow;
     ctx.globalAlpha = 0.5;
     ctx.lineWidth = LASER_WIDTH + 1;
@@ -5167,7 +5167,7 @@ function drawAttractDemo(ctx) {
   ctx.font = "bold 11px 'Press Start 2P', monospace";
   ctx.shadowColor = instr.color;
   ctx.shadowBlur = 8;
-  ctx.fillText(instr.text, w / 2, h * 0.15);
+  ctx.fillText(instr.text, w / 2, h * 0.15, Math.max(1, w - 28));
   ctx.shadowBlur = 0;
   ctx.globalAlpha = 1;
   
