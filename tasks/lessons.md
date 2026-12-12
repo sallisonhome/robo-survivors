@@ -2,6 +2,16 @@
 
 A running log of corrections from the user. Every entry pairs a mistake with a rule to prevent it next time.
 
+## 3D impacts: inspect the zero-time frame
+
+**Mistake:** Stompy's inherited full-screen white Canvas flash turned the
+whole arena gray even though the underlying WebGL effect was localized.
+
+**Rule:** Capture activation at zero elapsed time as well as during decay.
+Check the final composite, including the HUD and distant background. Add
+localized light before bloom, scale it with the session flash setting and
+use elapsed seconds rather than counting frames for its duration.
+
 ---
 
 ## 2026-05-27 — Guessing about portrait mode
@@ -63,3 +73,45 @@ A running log of corrections from the user. Every entry pairs a mistake with a r
 - Telemetry must be at-least-once: keep events until the server confirms them, persist the queue, retry with backoff, and dedupe server-side by event id.
 - QA tracking on the engine the user actually uses (iPhone = WebKit, via `p.webkit` + `devices['iPhone 14']`) and under failure (offline, 5xx, reload with unsent queue, background/foreground), not only the happy path in Chromium.
 - Don't present a likely cause as the answer when the data can't distinguish it. Say what's unknown and add the instrumentation that will tell.
+
+## 2026-12-12: Verify whether the player is alive before testing pause
+
+The scripted five-second movement in qa_game can hit a fatal obstacle before
+Escape. During the 1.5-second animation the state is still playing. Test live
+pause/resume/quit separately from repeated Escape during death; assert one
+run_end per run and its reason, not just the final screen.
+
+Keep a fresh local score fixture per suite. Repeated high-score tests fill
+the board; an equal score may no longer qualify. For offline recovery check
+hs_submit as well as run_start and run_end, not just an empty queue.
+
+## 2026-12-12: Validate the control premise before changing projection
+
+Mouse clicks target menus; there is no mouse aim. Treat an input method
+as a gameplay change, not a rendering fix. Check the actual input vectors
+against rendered floor positions, not just the camera formula. Also check
+the RNG stream: drawing a Prog consumes random numbers even offscreen.
+
+## 2026-12-12: Audio is coupled to gameplay randomness
+
+The original playNoise samples Math.random and shares a voice limit with
+playTone. Adding even a deterministic tone to that pool can suppress later
+noise calls and change the simulation. Give new presentation layers their
+own budget and private noise generator, connecting to the same SFX bus.
+
+## 2026-12-12: Audio-on parity needs loaded samples and a frozen clock
+
+With audio initialized, two things make the simulation depend on wall-clock
+timing, in the old code as well as new: playSample falls back to procedural
+noise (Math.random) until rescue/smartbomb/wave5 WAVs finish decoding, and
+playNoise frees MAX_CONCURRENT_SFX slots only when sounds actually end. A parity
+run that skips these flips the RNG stream at random (base vs base differed).
+Wait for sampleBuffers to load and suspend audioCtx before stepping the loop,
+then repeat the run several times. Keep new audio layers off both paths.
+
+## 2026-12-12: Loop points in mp3 must sit inside identical audio
+
+WebKit's decodeAudioData keeps ~42 ms of mp3 encoder padding that Chromium
+trims, so every timestamp shifts. Put loopStart/loopEnd inside a region where
+both sides are sample-identical copies (here 0.1 s past the crossfade seam),
+and render the loop with OfflineAudioContext on both engines to check the seam.

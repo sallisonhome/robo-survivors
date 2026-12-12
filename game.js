@@ -401,7 +401,6 @@ const Touch = {
   
   _onTouchStart(e) {
     e.preventDefault();
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     const w = window.innerWidth;
     const h = window.innerHeight;
     
@@ -597,7 +596,10 @@ const Touch = {
 // 6. AUDIO SYSTEM (Procedural Web Audio)
 // ============================================================================
 
+// Session-only presentation choices. Never write them into score or bind storage.
+const effects = { shake: 1, flash: 1, sound: 1, alternateHUD: false };
 let audioCtx = null;
+let outputGain = null;
 let masterGain = null;
 let sfxGain = null;
 let musicGain = null;
@@ -608,9 +610,12 @@ const sampleBuffers = {};
 function initAudio() {
   if (audioCtx) return;
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  outputGain = audioCtx.createGain();
+  outputGain.gain.value = effects.sound;
+  outputGain.connect(audioCtx.destination);
   masterGain = audioCtx.createGain();
   masterGain.gain.value = 0.9;
-  masterGain.connect(audioCtx.destination);
+  masterGain.connect(outputGain);
   sfxGain = audioCtx.createGain();
   sfxGain.gain.value = 1.0;
   sfxGain.connect(masterGain);
@@ -624,6 +629,7 @@ function initAudio() {
   loadSample('wave5', 'wave5.wav');
   // Load Stompy voice samples
   stompyVoices.loadSamples();
+  stompyMusic.load();
 }
 
 function loadSample(name, url) {
@@ -646,9 +652,14 @@ function playSample(name, volume) {
 }
 
 function resumeAudio() {
-  if (audioCtx && audioCtx.state === 'suspended') {
+  if (audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted')) {
     audioCtx.resume().catch(() => {});
   }
+}
+
+function unlockAudio() {
+  if (!audioCtx) initAudio();
+  resumeAudio();
 }
 
 // Sound priority system
@@ -832,21 +843,25 @@ const SFX = {
   },
   // ---- WEAPON EFFECT SOUNDS ----
   orbitalHit() {
+    if (arena) arena.sound('orbital');
     // Crystalline chime when orb hits
     playTone(1800 + randF(-100, 100), 0.03, 'sine', 0.06, 1200);
   },
   missilelaunch() {
+    if (arena) arena.sound('missiles');
     // Whoosh + ignition
     playTone(600, 0.05, 'sawtooth', 0.08, 400);
     playNoise(0.03, 0.04);
   },
   shockwaveBlast() {
+    if (arena) arena.sound('shockwave');
     // Deep concussive boom — feel it in your chest
     playTone(60, 0.18, 'sine', 0.25, 25);
     playTone(120, 0.15, 'square', 0.15, 40, 0.02);
     playNoise(0.12, 0.1, 0.04);
   },
   lightningCrackle() {
+    if (arena) arena.sound('lightning');
     // Electric crackling arc — aggressive sizzle, multiple fast pops
     playTone(2400 + randF(-200, 200), 0.025, 'square', 0.2, 1600);
     playTone(1800 + randF(-200, 200), 0.02, 'square', 0.15, 1000, 0.012);
@@ -854,32 +869,38 @@ const SFX = {
     playNoise(0.04, 0.08, 0.008);
   },
   flameWhoosh() {
+    if (arena) arena.sound('flame');
     // Rushing fire sound
     playNoise(0.06, 0.05);
     playTone(200, 0.04, 'sawtooth', 0.03, 100);
   },
   spreadBlast() {
+    if (arena) arena.sound('spread');
     // Shotgun scatter
     playTone(700, 0.03, 'square', 0.08, 400);
     playNoise(0.025, 0.06);
   },
   mineArm() {
+    if (arena) arena.sound('mines');
     // Click-beep when mine arms
     playTone(1500, 0.01, 'square', 0.06);
     playTone(2000, 0.01, 'square', 0.04, null, 0.02);
   },
   mineExplode() {
+    if (arena) arena.sound('blast', getWeaponLevel('mines'));
     // Heavy detonation — satisfying kaboom
     playTone(80, 0.18, 'square', 0.28, 25);
     playNoise(0.15, 0.2);
     playTone(50, 0.12, 'sine', 0.15, 20, 0.08);
   },
   plasmaFire() {
+    if (arena) arena.sound('plasma');
     // Energy beam charge + release
     playTone(200, 0.08, 'sawtooth', 0.1, 800);
     playTone(400, 0.06, 'sine', 0.06, 1200, 0.04);
   },
   stompyTransform() {
+    if (arena) arena.sound('stompy', 8);
     // Massive powering-up sound
     playTone(80, 0.3, 'sawtooth', 0.2, 400);
     playTone(200, 0.25, 'square', 0.12, 800, 0.1);
@@ -1365,17 +1386,15 @@ function triggerGameEnd() {
 
 function checkScoreQualifies(score) {
   if (score <= 0) return false;
-  // Always qualifies if fewer than 10 all-time scores
+  // Always qualifies if fewer than 25 all-time scores
   if (game.highScores.length < 25) return true;
   // Qualifies if better than the worst all-time score
   const worst = game.highScores[game.highScores.length - 1];
   if (score > worst.score) return true;
-  // Also qualifies for daily/weekly if it would make those top 10
+  // Compare against the same top 25 displayed on each board.
   const now = Date.now();
-  const todayStart = new Date(); todayStart.setHours(0,0,0,0);
-  const weekStart = new Date(); weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1); weekStart.setHours(0,0,0,0);
-  const dailyScores = game.highScores.filter(s => s.timestamp >= todayStart.getTime()).sort((a,b) => b.score - a.score);
-  const weeklyScores = game.highScores.filter(s => s.timestamp >= weekStart.getTime()).sort((a,b) => b.score - a.score);
+  const dailyScores = getFilteredScores(0, now);
+  const weeklyScores = getFilteredScores(1, now);
   if (dailyScores.length < 25 || score > dailyScores[dailyScores.length - 1].score) return true;
   if (weeklyScores.length < 25 || score > weeklyScores[weeklyScores.length - 1].score) return true;
   return false;
@@ -1930,8 +1949,16 @@ function fireEnemyBullet(fromX, fromY, toX, toY, speed, dmg, type) {
 }
 
 function drawEnemies(ctx) {
+  // World-space padding covers materialization (2.5 * 28), shake and outlines.
+  const pad = 96;
+  const left = game.camX - pad, right = game.camX + game.width / game.camZoom + pad;
+  const top = game.camY - pad, bottom = game.camY + game.height / game.camZoom + pad;
   for (const e of game.enemies) {
     if (!e.active) continue;
+    const flash = e.spawnTimer <= 0 && e.special._flashTimer > 0;
+    if (flash) e.special._flashTimer -= 1/60;
+    // Progs use the shared RNG for glitches. Skipping one changes future spawns.
+    if (e.type !== 'prog' && (e.x < left || e.x > right || e.y < top || e.y > bottom)) continue;
     
     ctx.save();
     ctx.translate(e.x, e.y);
@@ -1950,8 +1977,6 @@ function drawEnemies(ctx) {
       continue;
     }
     
-    const flash = e.special._flashTimer > 0;
-    if (flash) e.special._flashTimer -= 1/60;
     const s = e.size;
     
     switch (e.type) {
@@ -2645,9 +2670,9 @@ function updateProjectiles(dt) {
   });
 }
 
-function drawProjectiles(ctx) {
+function drawProjectiles(ctx, enemyOnly = false) {
   // Player LASER bullets only (missiles/spread drawn by drawWeapons)
-  game.playerBullets.forEach(b => {
+  if (!enemyOnly) game.playerBullets.forEach(b => {
     if (b._type !== 'laser') return; // Skip non-laser bullets
     
     // Bright afterimage trail
@@ -3580,6 +3605,77 @@ let stompyTimer = 0;
 let stompyVoiceTimer = 0; // countdown to next stompy callout
 let stompyVoiceIndex = 0; // alternates between callouts
 
+// Voice files are loudness-matched (-16 LUFS, peak below -1.5 dBFS), so they play at unity gain.
+const STOMPY_VOICE_GAIN = 1.0;
+
+// ---- STOMPY TENSION MUSIC ----
+// Presentation only: runs on its own source and the music bus, never touches the
+// SFX voice pool or Math.random, so the simulation is unchanged.
+// Fades in on activation, out over the last seconds, and drops out when paused or the run ends.
+const stompyMusic = {
+  _buffer: null,
+  _src: null,
+  _gain: null,
+  _target: -1,
+  LEVEL: 0.8,          // on top of musicGain (0.3) and masterGain (0.9)
+  LOOP_START: 5.5286,  // seconds; seam is crossfaded into the file after the original ending.
+                       // Both points sit 0.1 s past the seam so mp3 decoder padding (WebKit ~42 ms) still lands on identical audio.
+  LOOP_END: 31.6408,
+  FADE_OUT_LAST: 2.5,  // fade over Stompy's final seconds
+  load() {
+    fetch('stompy-music.mp3')
+      .then(r => r.arrayBuffer())
+      .then(buf => audioCtx.decodeAudioData(buf))
+      .then(decoded => { this._buffer = decoded; })
+      .catch(() => { /* music is optional */ });
+  },
+  _start() {
+    if (!audioCtx || !this._buffer || this._src) return;
+    this._gain = audioCtx.createGain();
+    this._gain.gain.value = 0;
+    this._gain.connect(musicGain);
+    const src = audioCtx.createBufferSource();
+    src.buffer = this._buffer;
+    src.loop = true;
+    src.loopStart = this.LOOP_START;
+    src.loopEnd = this.LOOP_END;
+    src.connect(this._gain);
+    src.start();
+    this._src = src;
+    this._target = -1;
+  },
+  _stop() {
+    if (!this._src) return;
+    const src = this._src, gain = this._gain;
+    this._src = null; this._gain = null; this._target = -1;
+    const t = audioCtx.currentTime;
+    gain.gain.cancelScheduledValues(t);
+    gain.gain.setTargetAtTime(0, t, 0.15);
+    try { src.stop(t + 0.8); } catch (e) { /* already stopped */ }
+    src.onended = () => { try { gain.disconnect(); } catch (e) {} };
+  },
+  // Called once per rendered frame.
+  sync() {
+    if (!audioCtx || !musicGain) return;
+    const audible = stompyActive && (game.state === 'playing' || game.state === 'levelup');
+    if (!stompyActive) { this._stop(); return; }
+    if (!this._src) {
+      if (!audible) return; // don't start while paused or in the demo
+      this._start();
+      if (!this._src) return;
+    }
+    let target = audible ? this.LEVEL : 0;
+    if (audible && stompyTimer < this.FADE_OUT_LAST) target *= Math.max(0, stompyTimer / this.FADE_OUT_LAST);
+    target = Math.round(target * 100) / 100;
+    if (target !== this._target) {
+      const t = audioCtx.currentTime;
+      // Quick fade-in on start, gentle elsewhere.
+      this._gain.gain.setTargetAtTime(target, t, this._target < 0 ? 0.12 : 0.08);
+      this._target = target;
+    }
+  },
+};
+
 // ---- STOMPY VOICE SYSTEM ----
 // Uses pre-generated AI voice WAV samples for cinematic quality
 const stompyVoices = {
@@ -3590,10 +3686,12 @@ const stompyVoices = {
   async loadSamples() {
     if (this._loaded) return;
     this._loaded = true;
+    // Warlord voice (ElevenLabs). Mech FX is the default; ?voice=raw compares the dry take.
+    const variant = new URLSearchParams(location.search).get('voice') === 'raw' ? 'raw' : 'mech';
     const files = {
-      activated: 'stompy-activated.wav',
-      stomping: 'stompy-stomping.wav',
-      smash: 'stompy-smash.wav',
+      activated: `stompy-activated-${variant}.mp3`,
+      stomping: `stompy-stomping-${variant}.mp3`,
+      smash: `stompy-smash-${variant}.mp3`,
     };
     for (const [key, file] of Object.entries(files)) {
       try {
@@ -3612,10 +3710,10 @@ const stompyVoices = {
     this._playing = true;
     const src = audioCtx.createBufferSource();
     src.buffer = this._samples[sampleKey];
-    // Voice bypasses BOTH sfxGain AND masterGain — goes DIRECT to speakers
+    // Keep the voice independent of Stompy ducking, but respect user volume.
     const voiceGain = audioCtx.createGain();
     voiceGain.gain.value = volume;
-    src.connect(voiceGain).connect(audioCtx.destination);
+    src.connect(voiceGain).connect(outputGain);
     src.onended = () => { this._playing = false; };
     src.start();
   },
@@ -3632,7 +3730,7 @@ const stompyVoices = {
     osc.frequency.exponentialRampToValueAtTime(30, t + 0.3);
     gain.gain.setValueAtTime(0.8, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
-    osc.connect(gain).connect(audioCtx.destination);
+    osc.connect(gain).connect(outputGain);
     osc.start(t);
     osc.stop(t + 0.4);
     // Mid crack
@@ -3643,7 +3741,7 @@ const stompyVoices = {
     osc2.frequency.exponentialRampToValueAtTime(60, t + 0.15);
     gain2.gain.setValueAtTime(0.4, t);
     gain2.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
-    osc2.connect(gain2).connect(audioCtx.destination);
+    osc2.connect(gain2).connect(outputGain);
     osc2.start(t);
     osc2.stop(t + 0.2);
   },
@@ -3653,7 +3751,7 @@ const stompyVoices = {
     if (sfxGain) sfxGain.gain.value = 0.15;
     // Bass impact first, then voice
     this._bassImpact();
-    this._play('activated', 8.0); // 8x volume, direct to destination
+    this._play('activated', STOMPY_VOICE_GAIN);
   },
   
   speakCallout(text) {
@@ -3662,7 +3760,7 @@ const stompyVoices = {
     // Bass impact + voice
     this._bassImpact();
     const key = text.includes('Smash') ? 'smash' : 'stomping';
-    this._play(key, 8.0); // 8x volume, direct to destination
+    this._play(key, STOMPY_VOICE_GAIN);
   },
 };
 
@@ -3836,7 +3934,7 @@ function drawSmartBombEffect(ctx) {
   
   // Phase 1 (0-0.15): Bright white screen flash
   if (progress < 0.4) {
-    const flashAlpha = (1 - progress / 0.4) * 0.8;
+    const flashAlpha = (1 - progress / 0.4) * 0.8 * effects.flash;
     ctx.fillStyle = '#ffffff';
     ctx.globalAlpha = flashAlpha;
     ctx.fillRect(0, 0, game.width, game.height);
@@ -4059,13 +4157,16 @@ function updateWaveSystem(dt) {
     }
   }
   
-  // Periodic grunt march sound when many grunts on screen
-  const gruntCount = game.enemies.filter(e => e.active && e.type === 'grunt').length;
+  // Only the two sound thresholds matter. Avoid two temporary arrays per tick.
+  let gruntCount = 0, hasBrain = false;
+  for (const e of game.enemies) {
+    if (!e.active) continue;
+    if (e.type === 'grunt') gruntCount++;
+    if (e.type === 'brain') hasBrain = true;
+    if (hasBrain && gruntCount > 10) break;
+  }
   if (gruntCount > 10 && Math.random() < 0.01) SFX.gruntMarch();
-  
-  // Brain ambient sound
-  const brainCount = game.enemies.filter(e => e.active && e.type === 'brain').length;
-  if (brainCount > 0 && Math.random() < 0.005) SFX.brainAmbient();
+  if (hasBrain && Math.random() < 0.005) SFX.brainAmbient();
 }
 
 // ============================================================================
@@ -4089,12 +4190,31 @@ function drawWorld(ctx) {
   let shakeX = 0, shakeY = 0;
   if (game.shakeTimer > 0) {
     game.shakeTimer -= 1/60;
-    const intensity = game.shakeIntensity * (game.shakeTimer / 0.4);
+    const intensity = game.shakeIntensity * (game.shakeTimer / 0.4) * effects.shake;
     shakeX = Math.sin(game.time * 50) * intensity;
     shakeY = Math.cos(game.time * 37) * intensity;
   }
   
+  // Camera-only kick; project both canvases with the same offset.
+  if (arena && stompyActive) {
+    const age = 30 - stompyTimer;
+    shakeY += 19 * Math.sin(age * 28) * Math.exp(-age * 7) * effects.shake;
+  }
+  if (arena && game.smartBombFlash > 0) {
+    const age = .4 - game.smartBombFlash;
+    shakeY -= 16 * Math.sin(age * 35) * Math.exp(-age * 9) * effects.shake;
+  }
   ctx.translate(-game.camX + shakeX, -game.camY + shakeY);
+  if (arena && arena.draw(shakeX, shakeY)) {
+    // These layers already use the floor's exact XY projection. Preserve the
+    // original chain-lightning RNG calls before consuming Prog glitch RNG.
+    arena.weapons(ctx);
+    arena.finishEnemies();
+    if (game.state !== 'title') drawProjectiles(ctx, true);
+    drawWorldEffects(ctx);
+    ctx.restore();
+    return;
+  }
   
   // Background grid
   const camL = Math.floor(game.camX / GRID_SIZE) * GRID_SIZE;
@@ -4151,7 +4271,11 @@ function drawWorld(ctx) {
     ctx.restore();
   }
   
-  // Particles
+  drawWorldEffects(ctx);
+  ctx.restore();
+}
+
+function drawWorldEffects(ctx) {
   particles.forEach(p => {
     const alpha = p.life / p.maxLife;
     ctx.globalAlpha = alpha;
@@ -4170,14 +4294,13 @@ function drawWorld(ctx) {
     ctx.fillText(ft.text, ft.x, ft.y);
   }
   ctx.globalAlpha = 1;
-  
-  ctx.restore();
 }
 
 function drawHUD(ctx) {
   const p = game.player;
   const w = game.width;
   const h = game.height;
+  const narrow = w < 680;
   
   ctx.save();
   ctx.font = "bold 14px 'Press Start 2P', monospace";
@@ -4185,13 +4308,13 @@ function drawHUD(ctx) {
   // Score — top left
   ctx.fillStyle = C.textWhite;
   ctx.textAlign = 'left';
-  ctx.fillText(`SCORE ${p.score.toLocaleString()}`, 16, 30);
+  ctx.fillText(`SCORE ${p.score.toLocaleString()}`, 16, 30, narrow ? w - 160 : w / 2 - 110);
   
   // High score — top center
-  ctx.textAlign = 'center';
+  ctx.textAlign = narrow ? 'left' : 'center';
   ctx.font = "10px 'Press Start 2P', monospace";
   ctx.fillStyle = C.textCyan;
-  ctx.fillText(`HI ${game.sessionHigh.toLocaleString()}`, w / 2, 24);
+  ctx.fillText(`HI ${game.sessionHigh.toLocaleString()}`, narrow ? 16 : w / 2, narrow ? 48 : 24, narrow ? w - 180 : 170);
   
   // Wave — top right
   ctx.textAlign = 'right';
@@ -4217,14 +4340,15 @@ function drawHUD(ctx) {
   }
   
   // HP bar — bottom left
-  const hpBarW = 200;
+  const hpBarW = Math.min(200, w - 180);
   const hpBarH = 14;
   const hpX = 16;
   const hpY = h - 50;
   ctx.fillStyle = '#333333';
   ctx.fillRect(hpX, hpY, hpBarW, hpBarH);
   const hpFrac = p.hp / p.maxHp;
-  ctx.fillStyle = hpFrac > 0.3 ? C.hpBar : C.hpBarDmg;
+  ctx.fillStyle = effects.alternateHUD ? (hpFrac > 0.3 ? '#56b4e9' : '#ffac33')
+    : (hpFrac > 0.3 ? C.hpBar : C.hpBarDmg);
   ctx.fillRect(hpX, hpY, hpBarW * hpFrac, hpBarH);
   ctx.strokeStyle = '#666666';
   ctx.strokeRect(hpX, hpY, hpBarW, hpBarH);
@@ -4246,20 +4370,22 @@ function drawHUD(ctx) {
   ctx.fillStyle = C.textCyan;
   ctx.font = "8px 'Press Start 2P', monospace";
   ctx.textAlign = 'left';
-  ctx.fillText(`LVL ${p.level}`, 16, xpY - 4);
+  ctx.fillText(`Lvl ${p.level}`, 16, xpY - 4);
   
   // Smart bombs display — bottom center
   if (game.smartBombs > 0) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffcc00';
     ctx.font = "8px 'Press Start 2P', monospace";
-    ctx.fillText(`BOMBS: ${game.smartBombs}  ${Touch.active ? '' : '[' + (Input.gamepad ? 'RB' : 'SPACE') + ']'}`, w / 2, xpY - 4);
+    const bombX = narrow ? w / 2 + (Touch.active ? 16 : 40) : w / 2;
+    ctx.fillText(`BOMBS: ${game.smartBombs}  ${Touch.active ? '' : '[' + (Input.gamepad ? 'RB' : 'SPACE') + ']'}`, bombX, xpY - 4);
     // Bomb icons
     for (let i = 0; i < Math.min(game.smartBombs, 10); i++) {
       ctx.fillStyle = '#ffcc00';
       ctx.globalAlpha = 0.8;
       ctx.beginPath();
-      ctx.arc(w / 2 - 60 + i * 14, xpY - 16, 4, 0, Math.PI * 2);
+      const iconX = narrow ? bombX - (Touch.active ? 52 : 80) - i * 9 : w / 2 - 60 + i * 14;
+      ctx.arc(iconX, xpY - (narrow ? 8 : 16), narrow ? 3 : 4, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -4285,13 +4411,15 @@ function drawHUD(ctx) {
   // Active weapons — bottom right
   ctx.textAlign = 'right';
   ctx.font = "7px 'Press Start 2P', monospace";
-  let weapY = h - 80;
+  const rowHeight = Touch.active ? (Math.min(w, h) < 375 ? 8 : 9) : 12;
+  const weaponWidth = narrow ? Math.max(80, w - hpBarW - 42) : 220;
+  let weapY = h - (Touch.active ? 33 : 40) - Math.max(0, p.weapons.length - 1) * rowHeight;
   for (const w2 of p.weapons) {
     const def = WEAPONS.find(d => d.id === w2.id);
     if (def) {
       ctx.fillStyle = C.textYellow;
-      ctx.fillText(`${def.name} L${w2.level}`, w - 16, weapY);
-      weapY += 12;
+      ctx.fillText(`${def.name} Lvl ${w2.level}`, w - 16, weapY, weaponWidth);
+      weapY += rowHeight;
     }
   }
   
@@ -4300,7 +4428,8 @@ function drawHUD(ctx) {
     ctx.textAlign = 'center';
     ctx.font = "bold 20px 'Press Start 2P', monospace";
     ctx.fillStyle = stompyTimer <= 5 ? '#ff4444' : '#ffcc00';
-    ctx.fillText(`STOMPY: ${Math.ceil(stompyTimer)}s`, w / 2, 60);
+    ctx.textAlign = narrow ? 'left' : 'center';
+    ctx.fillText(`STOMPY: ${Math.ceil(stompyTimer)}s`, narrow ? 16 : w / 2, narrow ? 74 : 60, narrow ? w - 180 : 240);
   }
   
   // Wave announcement
@@ -4369,9 +4498,10 @@ function drawHUD(ctx) {
     ctx.save();
     ctx.globalAlpha = popAlpha * 0.9;
     ctx.fillStyle = game.humanDeathPopCount <= 3 ? '#ff0000' : '#ff4444';
-    ctx.font = `bold ${Math.floor(36 * popScale)}px 'Press Start 2P', monospace`;
+    const popSize = Math.min(36, (w - 32) / 12);
+    ctx.font = `bold ${Math.floor(popSize * popScale)}px 'Press Start 2P', monospace`;
     ctx.textAlign = 'center';
-    ctx.fillText(`${game.humanDeathPopCount} HUMANS LEFT`, game.width / 2, game.height * 0.35);
+    ctx.fillText(`${game.humanDeathPopCount} HUMANS LEFT`, w / 2, h * 0.35, w - 32);
     if (game.humanDeathPopCount <= 3 && game.humanDeathPopCount > 0) {
       ctx.font = "14px 'Press Start 2P', monospace";
       ctx.fillStyle = '#ff6666';
@@ -4387,9 +4517,11 @@ function drawHUD(ctx) {
 }
 
 function drawMinimap(ctx) {
-  const mmSize = 140;
+  // Leave room for the low-survivor warning above and the touch bomb below.
+  const mmSize = Math.floor(Math.min(140, game.height * 0.23, game.width * 0.30,
+    Math.max(68, game.height * 0.35 - 126)));
   const mmX = game.width - mmSize - 12;
-  const mmY = 50;
+  const mmY = 82;
   const scale = mmSize / WORLD_W;
   
   // Background
@@ -4399,14 +4531,15 @@ function drawMinimap(ctx) {
   ctx.lineWidth = 1;
   ctx.strokeRect(mmX, mmY, mmSize, mmSize);
   
-  // Humans (green dots)
-  ctx.fillStyle = '#44ff44';
+  // Alternate mode also differentiates survivors by size, not just hue.
+  ctx.fillStyle = effects.alternateHUD ? '#56b4e9' : '#44ff44';
+  const dot = effects.alternateHUD ? 4 : 2;
   for (const h of game.humans) {
-    ctx.fillRect(mmX + h.x * scale - 1, mmY + h.y * scale - 1, 2, 2);
+    ctx.fillRect(mmX + h.x * scale - dot / 2, mmY + h.y * scale - dot / 2, dot, dot);
   }
   
   // Enemy density (red dots for clusters)
-  ctx.fillStyle = 'rgba(255,50,50,0.5)';
+  ctx.fillStyle = effects.alternateHUD ? '#ffac33' : 'rgba(255,50,50,0.5)';
   for (const e of game.enemies) {
     if (!e.active || e.type === 'electrode') continue;
     ctx.fillRect(mmX + e.x * scale - 0.5, mmY + e.y * scale - 0.5, 1, 1);
@@ -4453,7 +4586,7 @@ function drawLevelUpUI(ctx) {
   const lvlSz = Math.max(6, Math.floor(12 * sc));
   ctx.font = `${lvlSz}px 'Press Start 2P', monospace`;
   ctx.fillStyle = C.textWhite;
-  ctx.fillText(`Level ${game.player.level}`, w / 2, h * 0.17);
+  ctx.fillText(`Lvl ${game.player.level}`, w / 2, h * 0.17);
   
   // Cards — fully responsive
   const numCards = levelUpOptions.length;
@@ -4461,14 +4594,14 @@ function drawLevelUpUI(ctx) {
   const gap = Math.max(4, Math.floor(w * 0.01));
   const availW = w - padding * 2 - gap * (numCards - 1);
   const cardW = Math.min(220, Math.floor(availW / numCards));
-  const cardH = Math.min(Math.floor(h * 0.45), Math.max(60, Math.floor(120 * sc)));
+  const cardH = Math.min(Math.floor(h * 0.45), Math.max(w < h ? 88 : 60, Math.floor(120 * sc)));
   const totalW = numCards * cardW + (numCards - 1) * gap;
   const startX = (w - totalW) / 2;
   const cardY = h * 0.5 - cardH / 2;
   
   // Font sizes based on card width
   const nameSize = Math.max(5, Math.min(10, Math.floor(cardW / 16)));
-  const lvSize = Math.max(4, nameSize - 2);
+  const lvSize = Math.max(8, nameSize - 1);
   const descSize = Math.max(4, Math.min(7, Math.floor(cardW / 22)));
   const lineH = descSize + Math.max(2, Math.floor(descSize * 0.5));
   
@@ -4507,7 +4640,8 @@ function drawLevelUpUI(ctx) {
     if (opt.level > 0 && !opt.legendary) {
       ctx.fillStyle = opt.isNew ? '#44ff44' : C.textYellow;
       ctx.font = `${lvSize}px 'Press Start 2P', monospace`;
-      ctx.fillText(opt.isNew ? 'NEW' : `Lv ${opt.level}`, midX, cardY + Math.floor(cardH * 0.38));
+      const label = (opt.isNew ? 'NEW ' : '') + `Lvl ${opt.level}`;
+      ctx.fillText(label, midX, cardY + Math.floor(cardH * 0.38), innerW);
     }
     
     // Description — word wrap within card bounds
@@ -4634,19 +4768,21 @@ function drawTitleScreen(ctx) {
   // Title — ROBO SURVIVORS
   // Materialization effect on first few seconds
   const titleAge = game.attractTimer;
+  const titleSize = Math.min(36, Math.floor((w - 36) / 9), Math.floor(h * 0.085));
   ctx.textAlign = 'center';
   
   if (titleAge < 2) {
     // Scatter-converge animation
     const prog = titleAge / 2;
     const title = 'ROBO SURVIVORS';
-    ctx.font = "bold 36px 'Press Start 2P', monospace";
+    const advance = Math.min(36, Math.floor((w - 24) / title.length));
+    ctx.font = `bold ${advance}px 'Press Start 2P', monospace`;
     for (let i = 0; i < title.length; i++) {
       const charProg = clamp((prog - i * 0.04) * 3, 0, 1);
       const scatter = (1 - charProg) * 80;
       ctx.globalAlpha = charProg;
       ctx.fillStyle = ['#ffffff', '#00e5ff', '#ff4444'][Math.floor(t * 6 + i) % 3];
-      const cx = w / 2 + (i - title.length / 2) * 30 + randF(-scatter, scatter) * (1 - charProg);
+      const cx = w / 2 + (i - (title.length - 1) / 2) * advance + randF(-scatter, scatter) * (1 - charProg);
       const cy = h * 0.3 + randF(-scatter, scatter) * (1 - charProg);
       ctx.fillText(title[i], cx, cy);
     }
@@ -4655,7 +4791,7 @@ function drawTitleScreen(ctx) {
     ctx.fillStyle = C.textWhite;
     ctx.shadowColor = C.textCyan;
     ctx.shadowBlur = 15 + Math.sin(t * 2) * 5;
-    ctx.font = "bold 36px 'Press Start 2P', monospace";
+    ctx.font = `bold ${titleSize}px 'Press Start 2P', monospace`;
     ctx.fillText('ROBO', w / 2, h * 0.28);
     ctx.fillStyle = C.textCyan;
     ctx.fillText('SURVIVORS', w / 2, h * 0.38);
@@ -4668,22 +4804,22 @@ function drawTitleScreen(ctx) {
   const menuY = h * 0.52;
   for (let i = 0; i < menuItems.length; i++) {
     const selected = i === game.titleMenuSelection;
-    const pulse = selected ? 0.8 + Math.sin(t * 4) * 0.2 : 0.4;
+    const pulse = selected ? 0.88 + Math.sin(t * 4) * 0.12 : 1;
     ctx.globalAlpha = pulse;
-    ctx.fillStyle = selected ? C.textCyan : '#666666';
-    ctx.font = `${selected ? 'bold ' : ''}12px 'Press Start 2P', monospace`;
-    ctx.fillText((selected ? '> ' : '  ') + menuItems[i] + (selected ? ' <' : ''), w / 2, menuY + i * 30);
+    ctx.fillStyle = selected ? C.textCyan : '#9daab3';
+    ctx.font = `${selected ? 'bold ' : ''}${w < 360 ? 12 : 14}px 'Press Start 2P', monospace`;
+    ctx.fillText(selected ? '> ' + menuItems[i] + ' <' : menuItems[i], w / 2, menuY + i * 30);
   }
   ctx.globalAlpha = 1;
   
   // Controls hint
-  ctx.fillStyle = '#444444';
-  ctx.font = "7px 'Press Start 2P', monospace";
-  ctx.fillText(Touch.active ? 'TAP TO SELECT' : (Input.gamepad ? 'D-PAD/STICK: SELECT    A: CONFIRM' : 'UP/DOWN: SELECT    ENTER: CONFIRM'), w / 2, menuY + menuItems.length * 30 + 20);
+  ctx.fillStyle = '#a4b6c2';
+  ctx.font = "8px 'Press Start 2P', monospace";
+  ctx.fillText(Touch.active ? 'TAP TO SELECT' : (Input.gamepad ? 'D-PAD/STICK: SELECT    A: CONFIRM' : 'UP/DOWN: SELECT    ENTER: CONFIRM'), w / 2, Math.min(h - 48, menuY + 110));
   
   // Copyright notice
-  ctx.fillStyle = '#333333';
-  ctx.font = "6px 'Press Start 2P', monospace";
+  ctx.fillStyle = '#85919b';
+  ctx.font = `${Math.min(8, Math.floor((w - 16) / 44))}px 'Press Start 2P', monospace`;
   ctx.fillText('ANONYMOUS PLAY STATS ONLY - NO PERSONAL DATA', w / 2, h - 24);
   ctx.fillText('\u00A9 2026 HALFBAKEDGAMES', w / 2, h - 12);
   
@@ -5010,11 +5146,11 @@ function drawAttractDemo(ctx) {
   
   drawWorld(ctx);
   
-  // Draw demo bullets on top (in world space)
+  // In 3D the arena already rendered the same demo bullets.
   ctx.save();
   ctx.scale(game.camZoom, game.camZoom);
   ctx.translate(-game.camX, -game.camY);
-  for (const b of demoBullets) {
+  if (!arena) for (const b of demoBullets) {
     ctx.strokeStyle = C.laserGlow;
     ctx.globalAlpha = 0.5;
     ctx.lineWidth = LASER_WIDTH + 1;
@@ -5105,7 +5241,7 @@ function drawAttractDemo(ctx) {
   ctx.font = "bold 11px 'Press Start 2P', monospace";
   ctx.shadowColor = instr.color;
   ctx.shadowBlur = 8;
-  ctx.fillText(instr.text, w / 2, h * 0.15);
+  ctx.fillText(instr.text, w / 2, h * 0.15, Math.max(1, w - 28));
   ctx.shadowBlur = 0;
   ctx.globalAlpha = 1;
   
@@ -5119,19 +5255,47 @@ function drawAttractDemo(ctx) {
   ctx.globalAlpha = 1;
 }
 
-function getFilteredScores(tier) {
-  const now = Date.now();
-  const todayStart = new Date(); todayStart.setHours(0,0,0,0);
-  const weekStart = new Date(); weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1); weekStart.setHours(0,0,0,0);
-  
+const newYorkClock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric',
+  hour: 'numeric', hourCycle: 'h23',
+});
+let cachedBoardHour = null, cachedBoardStarts = null;
+
+function midnightNY(calendarDayUTC) {
+  // 05:00 UTC is midnight EST or 01:00 EDT on the same New York date.
+  // Both precede the DST switch, so this uses the offset at midnight even
+  // on a 23- or 25-hour day. h23 above ensures midnight is 0, not 24.
+  const probe = calendarDayUTC + 5 * 3600000;
+  const localHour = newYorkClock.formatToParts(probe).find(part => part.type === 'hour');
+  return probe - Number(localHour.value) * 3600000;
+}
+
+function boardStartsNY(now) {
+  // Boards redraw every frame. New York midnight always falls on a UTC hour.
+  const hour = Math.floor(now / 3600000);
+  if (hour === cachedBoardHour) return cachedBoardStarts;
+
+  const date = {};
+  for (const part of newYorkClock.formatToParts(now)) date[part.type] = Number(part.value);
+  // UTC arithmetic here is only for calendar dates. Sunday is six days after Monday.
+  const day = new Date(Date.UTC(date.year, date.month - 1, date.day));
+  const daysSinceMonday = (day.getUTCDay() + 6) % 7;
+  const monday = Date.UTC(date.year, date.month - 1, date.day - daysSinceMonday);
+  cachedBoardStarts = { daily: midnightNY(day.getTime()), weekly: midnightNY(monday) };
+  cachedBoardHour = hour;
+  return cachedBoardStarts;
+}
+
+function getFilteredScores(tier, now = Date.now()) {
   let filtered;
   switch (tier) {
     case 0: // daily
-      filtered = game.highScores.filter(s => s.timestamp >= todayStart.getTime());
+    case 1: { // weekly
+      const starts = boardStartsNY(now);
+      const cutoff = tier === 0 ? starts.daily : starts.weekly;
+      filtered = game.highScores.filter(s => s.timestamp >= cutoff);
       break;
-    case 1: // weekly
-      filtered = game.highScores.filter(s => s.timestamp >= weekStart.getTime());
-      break;
+    }
     case 2: // all-time
     default:
       filtered = [...game.highScores];
@@ -5290,7 +5454,7 @@ function drawGameOver(ctx) {
   const stats = [
     `SCORE: ${p.score.toLocaleString()}`,
     `WAVE: ${game.wave}`,
-    `LEVEL: ${p.level}`,
+    `Lvl ${p.level}`,
     `HUMANS SAVED: ${p.totalRescues}`,
     `HUMANS LOST: ${game.waveHumansLost}`,
     `ENEMIES DESTROYED: ${p.totalKills}`,
@@ -6060,6 +6224,7 @@ function submitHighScore() {
 function drawHighScoreEntry(ctx) {
   const w = game.width;
   const h = game.height;
+  const compact = h < 560;
   
   ctx.fillStyle = 'rgba(0,0,0,0.85)';
   ctx.fillRect(0, 0, w, h);
@@ -6068,7 +6233,7 @@ function drawHighScoreEntry(ctx) {
   
   // Title
   ctx.fillStyle = C.textYellow;
-  ctx.font = "bold 24px 'Press Start 2P', monospace";
+  ctx.font = `bold ${Math.min(24, Math.floor((w - 24) / 16))}px 'Press Start 2P', monospace`;
   const titlePulse = 1 + Math.sin(game.time * 4) * 0.05;
   ctx.save();
   ctx.translate(w / 2, h * 0.15);
@@ -6084,12 +6249,12 @@ function drawHighScoreEntry(ctx) {
   // Wave/Level
   ctx.fillStyle = C.textCyan;
   ctx.font = "10px 'Press Start 2P', monospace";
-  ctx.fillText(`WAVE ${game.wave}  LEVEL ${game.player.level}`, w / 2, h * 0.32);
+  ctx.fillText(`WAVE ${game.wave}  Lvl ${game.player.level}`, w / 2, h * 0.32);
   
   // Initials entry
   ctx.fillStyle = C.textWhite;
   ctx.font = "12px 'Press Start 2P', monospace";
-  ctx.fillText('ENTER YOUR INITIALS', w / 2, h * 0.42);
+  ctx.fillText('ENTER YOUR INITIALS', w / 2, h * (compact ? 0.38 : 0.42));
   
   // The 3 slots — bigger on mobile for touch
   const slotW = isMobile ? 70 : 50;
@@ -6149,28 +6314,31 @@ function drawHighScoreEntry(ctx) {
     ctx.fillText(btnLabel, w / 2, h * 0.82 + 12);
   }
   
-  // Controls hint
-  ctx.fillStyle = '#666666';
-  ctx.font = "7px 'Press Start 2P', monospace";
+  // Keep instructions clear of both the arrows and the fixed NEXT/DONE hitbox.
+  ctx.fillStyle = '#b3babc';
+  ctx.font = "8px 'Press Start 2P', monospace";
+  const hintY = h * 0.82 - 29;
   if (Touch.active) {
-    ctx.fillText('TAP ARROWS TO CHANGE LETTER', w / 2, h * 0.92);
+    ctx.fillText('TAP ARROWS TO CHANGE LETTER', w / 2, hintY, w - 24);
   } else if (Input.gamepad) {
-    ctx.fillText('D-PAD: CHANGE LETTER     A: CONFIRM     B: BACK', w / 2, h * 0.75);
+    ctx.fillText('D-PAD: CHANGE LETTER     A: CONFIRM     B: BACK', w / 2, hintY, w - 24);
   } else {
-    ctx.fillText('UP/DOWN: CHANGE     ENTER: CONFIRM     BACKSPACE: BACK', w / 2, h * 0.75);
-    ctx.fillText('OR TYPE A LETTER KEY DIRECTLY', w / 2, h * 0.75 + 16);
+    ctx.fillText('UP/DOWN: CHANGE     ENTER: CONFIRM     BACKSPACE: BACK', w / 2, hintY, w - 24);
+    if (!compact) ctx.fillText('OR TYPE A LETTER KEY DIRECTLY', w / 2, hintY - 16);
   }
   
   // Arcade countdown timer (shared with game over)
   const hsCountdown = Math.max(0, Math.ceil(game.attractReturnTimer));
+  const timerY = h - (compact ? 10 : 30);
+  const timerSize = compact ? 14 : hsCountdown <= 5 ? 32 : 24;
+  ctx.fillStyle = '#b3babc';
+  ctx.font = "8px 'Press Start 2P', monospace";
+  ctx.fillText('TIME REMAINING', w / 2 - 30, timerY - (timerSize - 8) / 2);
   ctx.fillStyle = hsCountdown <= 5 ? '#ff4444' : hsCountdown <= 10 ? '#ffcc00' : '#00e5ff';
-  ctx.font = `bold ${hsCountdown <= 5 ? 32 : 24}px 'Press Start 2P', monospace`;
+  ctx.font = `bold ${timerSize}px 'Press Start 2P', monospace`;
   ctx.globalAlpha = hsCountdown <= 3 ? (0.5 + Math.sin(game.time * 8) * 0.5) : 0.8;
-  ctx.fillText(hsCountdown.toString(), w / 2, h * 0.86);
+  ctx.fillText(hsCountdown.toString(), w / 2 + 66, timerY);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = '#666666';
-  ctx.font = "6px 'Press Start 2P', monospace";
-  ctx.fillText('TIME REMAINING', w / 2, h * 0.9);
 }
 
 // ============================================================================
@@ -6236,11 +6404,8 @@ function resetGame() {
 }
 
 function startGame() {
-  // Create audio context HERE inside direct user gesture — most reliable for iOS/Android
-  initAudio();
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
-  }
+  // Gamepad starts may not have generated a DOM gesture.
+  unlockAudio();
   // Play silent buffer to fully prime the audio pipeline
   if (audioCtx) {
     try {
@@ -6261,16 +6426,104 @@ function startGame() {
   setTimeout(() => { SFX.gameStart(); }, 50);
 }
 
+// Quick adjustments above the existing pause menu. The same geometry is used
+// for drawing and hit testing so resizing never leaves stale targets.
+const effectKeys = ['shake', 'flash', 'sound', 'alternateHUD'];
+const effectNames = ['SHAKE', 'FLASH', 'SOUND', 'HUD'];
+function pauseEffects(ctx) {
+  const tileH = Math.min(44, Math.floor((game.height / 2 - 82) / 2));
+  if (tileH < 20) return;
+  for (let i = 0; i < effectKeys.length; i++) {
+    const key = effectKeys[i];
+    const x = game.width / 2 - 144 + (i % 2) * 148;
+    const y = game.height / 2 - 70 - tileH - (i < 2 ? tileH + 6 : 0);
+    if (!ctx) {
+      if (!Input.consumeClick(x, y, 140, tileH) && !Touch.consumeTap(x, y, 140, tileH)) continue;
+      if (key === 'alternateHUD') effects[key] = !effects[key];
+      else effects[key] = effects[key] === 0 ? 1 : effects[key] - 0.5;
+      if (key === 'sound' && outputGain) outputGain.gain.setTargetAtTime(effects.sound, audioCtx.currentTime, 0.01);
+      SFX.menuNav();
+      return;
+    }
+    const value = key === 'alternateHUD' ? (effects[key] ? 'ALT' : 'STD') : effects[key] * 100 + '%';
+    ctx.fillStyle = '#081621';
+    ctx.fillRect(x, y, 140, tileH);
+    ctx.strokeStyle = '#427284';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, 140, tileH);
+    ctx.font = "9px 'Press Start 2P', monospace";
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#b5c4cd';
+    ctx.fillText(effectNames[i], x + 10, y + tileH / 2 + 4);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = C.textCyan;
+    ctx.fillText(value, x + 130, y + tileH / 2 + 4);
+  }
+}
+
+let arena = null;
+// Optional device benchmark. Sample only uninterrupted live play at one tier.
+function createFrameMeter() {
+  const frames = [];
+  let tier = '', stats = '', elapsed = 0;
+  return (ctx, delta) => {
+    const active = game.state === 'playing' && !document.hidden;
+    const current = arena ? '3D ' + arena.quality.toUpperCase() : '2D';
+    if (!active || tier !== current) {
+      tier = active ? current : '';
+      frames.length = 0;
+      elapsed = 0;
+      stats = 'sampling...';
+      if (!active) return;
+    } else if (delta > 0) {
+      frames.push(delta);
+      if (frames.length > 120) frames.shift();
+      elapsed += delta;
+      if (elapsed >= 500) {
+        elapsed = 0;
+        const sorted = frames.slice().sort((a, b) => a - b);
+        const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+        const fps = 1000 * frames.length / frames.reduce((a, b) => a + b, 0);
+        stats = fps.toFixed(1) + ' fps  p95 ' + p95.toFixed(1) + ' ms';
+      }
+    }
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 5, 14, .9)';
+    const top = stompyActive && game.width < 680 ? 80 : 54;
+    ctx.fillRect(12, top, 230, 20);
+    ctx.font = 'bold 12px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#a2f7ff';
+    ctx.fillText(tier + '  ' + stats, 16, top + 10, 222);
+    ctx.restore();
+  };
+}
+
 function init() {
   game.canvas = document.getElementById('gameCanvas');
   game.ctx = game.canvas.getContext('2d');
+  const options = new URLSearchParams(location.search);
+  const frameMeter = options.get('perf') === '1' ? createFrameMeter() : null;
+  if (options.get('render') !== '2d' && typeof createArena === 'function') {
+    try { arena = createArena(game.canvas); }
+    catch (error) { console.warn('3D unavailable; using 2D.', error); }
+  }
   
-  // Set canvas size
+  // Simulation, menus and pointer events stay in CSS pixels. Limit extra
+  // backing-store work to 2x per axis and roughly one 4K frame.
+  let scaleX = 1, scaleY = 1;
   function resize() {
-    game.canvas.width = window.innerWidth;
-    game.canvas.height = window.innerHeight;
-    game.width = game.canvas.width;
-    game.height = game.canvas.height;
+    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    const scale = Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(8294400 / (w * h))));
+    game.width = w;
+    game.height = h;
+    game.canvas.width = Math.round(w * scale);
+    game.canvas.height = Math.round(h * scale);
+    scaleX = game.canvas.width / w;
+    scaleY = game.canvas.height / h;
+    game.ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+    if (Touch.active) Touch.resize();
   }
   
   // Same resize for ALL platforms — no special mobile layout code
@@ -6278,11 +6531,20 @@ function init() {
   if (overlay) overlay.style.display = 'none';
   resize();
   window.addEventListener('resize', resize);
-  if (Touch.active) Touch.resize();
-  window.addEventListener('resize', () => { if (Touch.active) Touch.resize(); });
   
   Input.init();
   Touch.init();
+
+  // The frame loop is outside the original gesture. Unlock synchronously,
+  // and keep gesture retries for browsers that deny foreground resumption.
+  document.addEventListener('keydown', unlockAudio);
+  game.canvas.addEventListener('click', unlockAudio);
+  game.canvas.addEventListener('touchstart', unlockAudio, { passive: true });
+  game.canvas.addEventListener('touchend', unlockAudio, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') resumeAudio();
+  });
+  window.addEventListener('pageshow', resumeAudio);
   
   // Load high scores: try global API first, fall back to localStorage
   fetchGlobalScores();
@@ -6459,6 +6721,7 @@ function init() {
       accumulator -= TICK_RATE;
     }
     
+    stompyMusic.sync();
     // Per-frame input (outside fixed timestep for snappy 1:1 response)
     const frameDt = delta / 1000;
     if (game.state === 'levelup') updateLevelUpInput(frameDt);
@@ -6466,7 +6729,9 @@ function init() {
     if (game.state === 'highscore_entry') updateHighScoreEntry(frameDt);
     
     // Pause trigger FIRST — before any menu handlers
-    if (game.state === 'playing' && (Input.gpJust(9) || Input.wasPressed('Escape'))) {
+    // The death animation still renders as playing until triggerGameEnd runs.
+    // Don't allow a quit/restart while that callback owns the current run.
+    if (game.state === 'playing' && game.player.alive && (Input.gpJust(9) || Input.wasPressed('Escape'))) {
       game.state = 'paused';
       game.pauseMenuSelection = 0;
       // CONSUME the input so the paused handler doesn't immediately read it
@@ -6524,6 +6789,7 @@ function init() {
       }
     }
     if (game.state === 'paused') {
+      if (Input.mouseClicked || (Touch.active && Touch.tapX >= 0 && !Touch.tapConsumed)) pauseEffects(null);
       // Navigate
       if (Input.menuUp() || Input.menuDown()) {
         game.pauseMenuSelection = game.pauseMenuSelection === 0 ? 1 : 0;
@@ -6623,6 +6889,7 @@ function init() {
     // Render
     const ctx = game.ctx;
     ctx.clearRect(0, 0, game.width, game.height);
+    if (arena) arena.frame(delta);
     
     switch (game.state) {
       case 'title':
@@ -6649,8 +6916,14 @@ function init() {
         drawHUD(ctx);
         if (game.state === 'paused') {
           const w = game.width, h = game.height;
-          ctx.fillStyle = 'rgba(0,0,0,0.65)';
+          ctx.fillStyle = 'rgba(0,0,0,0.76)';
           ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#050b13';
+          ctx.fillRect(w/2 - 144, h/2 - 60, 288, 202);
+          ctx.strokeStyle = '#35586b';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(w/2 - 144, h/2 - 60, 288, 202);
+          pauseEffects(ctx);
           ctx.textAlign = 'center';
           
           // Title
@@ -6665,7 +6938,7 @@ function init() {
           ctx.strokeStyle = resumeSel ? C.textCyan : '#336666';
           ctx.lineWidth = resumeSel ? 3 : 1;
           ctx.strokeRect(w/2 - 120, h/2 + 20, 240, 35);
-          ctx.fillStyle = resumeSel ? C.textCyan : '#557777';
+          ctx.fillStyle = resumeSel ? C.textCyan : '#9ac8ce';
           ctx.font = `${resumeSel ? 'bold ' : ''}12px 'Press Start 2P', monospace`;
           ctx.fillText((resumeSel ? '> ' : '') + 'RESUME' + (resumeSel ? ' <' : ''), w / 2, h / 2 + 44);
           
@@ -6676,13 +6949,13 @@ function init() {
           ctx.strokeStyle = quitSel ? '#ff4444' : '#553333';
           ctx.lineWidth = quitSel ? 3 : 1;
           ctx.strokeRect(w/2 - 120, h/2 + 65, 240, 35);
-          ctx.fillStyle = quitSel ? '#ff4444' : '#775555';
+          ctx.fillStyle = quitSel ? '#ff7373' : '#df9e9e';
           ctx.font = `${quitSel ? 'bold ' : ''}12px 'Press Start 2P', monospace`;
           ctx.fillText((quitSel ? '> ' : '') + 'QUIT TO MENU' + (quitSel ? ' <' : ''), w / 2, h / 2 + 89);
           
           // Controls hint
-          ctx.fillStyle = '#555555';
-          ctx.font = "7px 'Press Start 2P', monospace";
+          ctx.fillStyle = '#a4b6c2';
+          ctx.font = "8px 'Press Start 2P', monospace";
           ctx.fillText(Touch.active ? 'TAP TO SELECT' : (Input.gamepad ? 'D-PAD: SELECT    A: CONFIRM' : 'UP/DOWN: SELECT    ENTER: CONFIRM'), w / 2, h / 2 + 120);
         }
         if (game.state === 'levelup') {
@@ -6717,7 +6990,7 @@ function init() {
     // Touch controls overlay (drawn in screen space, not world space)
     if (Touch.active) {
       ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0); // reset any camera transforms
+      ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       Touch.draw(ctx);
       ctx.restore();
     }
@@ -6725,14 +6998,18 @@ function init() {
     // Screen flash
     if (game.flashTimer > 0) {
       game.flashTimer -= 1/60;
-      ctx.fillStyle = game.flashColor;
-      ctx.globalAlpha = game.flashTimer / 0.3;
-      ctx.fillRect(0, 0, game.width, game.height);
-      ctx.globalAlpha = 1;
+      // The arena applies Stompy's white flash as a localized gold burst.
+      if (!arena || game.flashColor !== '#ffffff') {
+        ctx.fillStyle = game.flashColor;
+        ctx.globalAlpha = Math.max(0, game.flashTimer / 0.3) * effects.flash;
+        ctx.fillRect(0, 0, game.width, game.height);
+        ctx.globalAlpha = 1;
+      }
     }
     
     // Smart bomb visual effect (expanding rings + flash)
-    drawSmartBombEffect(ctx);
+    if (!arena) drawSmartBombEffect(ctx);
+    if (frameMeter) frameMeter(ctx, delta);
     
     requestAnimationFrame(gameLoop);
   }
