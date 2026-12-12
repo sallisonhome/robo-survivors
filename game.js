@@ -4634,19 +4634,21 @@ function drawTitleScreen(ctx) {
   // Title — ROBO SURVIVORS
   // Materialization effect on first few seconds
   const titleAge = game.attractTimer;
+  const titleSize = Math.min(36, Math.floor((w - 36) / 9), Math.floor(h * 0.085));
   ctx.textAlign = 'center';
   
   if (titleAge < 2) {
     // Scatter-converge animation
     const prog = titleAge / 2;
     const title = 'ROBO SURVIVORS';
-    ctx.font = "bold 36px 'Press Start 2P', monospace";
+    const advance = Math.min(36, Math.floor((w - 24) / title.length));
+    ctx.font = `bold ${advance}px 'Press Start 2P', monospace`;
     for (let i = 0; i < title.length; i++) {
       const charProg = clamp((prog - i * 0.04) * 3, 0, 1);
       const scatter = (1 - charProg) * 80;
       ctx.globalAlpha = charProg;
       ctx.fillStyle = ['#ffffff', '#00e5ff', '#ff4444'][Math.floor(t * 6 + i) % 3];
-      const cx = w / 2 + (i - title.length / 2) * 30 + randF(-scatter, scatter) * (1 - charProg);
+      const cx = w / 2 + (i - (title.length - 1) / 2) * advance + randF(-scatter, scatter) * (1 - charProg);
       const cy = h * 0.3 + randF(-scatter, scatter) * (1 - charProg);
       ctx.fillText(title[i], cx, cy);
     }
@@ -4655,7 +4657,7 @@ function drawTitleScreen(ctx) {
     ctx.fillStyle = C.textWhite;
     ctx.shadowColor = C.textCyan;
     ctx.shadowBlur = 15 + Math.sin(t * 2) * 5;
-    ctx.font = "bold 36px 'Press Start 2P', monospace";
+    ctx.font = `bold ${titleSize}px 'Press Start 2P', monospace`;
     ctx.fillText('ROBO', w / 2, h * 0.28);
     ctx.fillStyle = C.textCyan;
     ctx.fillText('SURVIVORS', w / 2, h * 0.38);
@@ -4668,22 +4670,22 @@ function drawTitleScreen(ctx) {
   const menuY = h * 0.52;
   for (let i = 0; i < menuItems.length; i++) {
     const selected = i === game.titleMenuSelection;
-    const pulse = selected ? 0.8 + Math.sin(t * 4) * 0.2 : 0.4;
+    const pulse = selected ? 0.88 + Math.sin(t * 4) * 0.12 : 1;
     ctx.globalAlpha = pulse;
-    ctx.fillStyle = selected ? C.textCyan : '#666666';
-    ctx.font = `${selected ? 'bold ' : ''}12px 'Press Start 2P', monospace`;
-    ctx.fillText((selected ? '> ' : '  ') + menuItems[i] + (selected ? ' <' : ''), w / 2, menuY + i * 30);
+    ctx.fillStyle = selected ? C.textCyan : '#9daab3';
+    ctx.font = `${selected ? 'bold ' : ''}${w < 360 ? 12 : 14}px 'Press Start 2P', monospace`;
+    ctx.fillText(selected ? '> ' + menuItems[i] + ' <' : menuItems[i], w / 2, menuY + i * 30);
   }
   ctx.globalAlpha = 1;
   
   // Controls hint
-  ctx.fillStyle = '#444444';
-  ctx.font = "7px 'Press Start 2P', monospace";
-  ctx.fillText(Touch.active ? 'TAP TO SELECT' : (Input.gamepad ? 'D-PAD/STICK: SELECT    A: CONFIRM' : 'UP/DOWN: SELECT    ENTER: CONFIRM'), w / 2, menuY + menuItems.length * 30 + 20);
+  ctx.fillStyle = '#a4b6c2';
+  ctx.font = "8px 'Press Start 2P', monospace";
+  ctx.fillText(Touch.active ? 'TAP TO SELECT' : (Input.gamepad ? 'D-PAD/STICK: SELECT    A: CONFIRM' : 'UP/DOWN: SELECT    ENTER: CONFIRM'), w / 2, Math.min(h - 48, menuY + 110));
   
   // Copyright notice
-  ctx.fillStyle = '#333333';
-  ctx.font = "6px 'Press Start 2P', monospace";
+  ctx.fillStyle = '#85919b';
+  ctx.font = `${Math.min(8, Math.floor((w - 16) / 44))}px 'Press Start 2P', monospace`;
   ctx.fillText('ANONYMOUS PLAY STATS ONLY - NO PERSONAL DATA', w / 2, h - 24);
   ctx.fillText('\u00A9 2026 HALFBAKEDGAMES', w / 2, h - 12);
   
@@ -6655,8 +6657,13 @@ function init() {
         drawHUD(ctx);
         if (game.state === 'paused') {
           const w = game.width, h = game.height;
-          ctx.fillStyle = 'rgba(0,0,0,0.65)';
+          ctx.fillStyle = 'rgba(0,0,0,0.76)';
           ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#050b13';
+          ctx.fillRect(w/2 - 144, h/2 - 60, 288, 202);
+          ctx.strokeStyle = '#35586b';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(w/2 - 144, h/2 - 60, 288, 202);
           ctx.textAlign = 'center';
           
           // Title
@@ -6671,7 +6678,7 @@ function init() {
           ctx.strokeStyle = resumeSel ? C.textCyan : '#336666';
           ctx.lineWidth = resumeSel ? 3 : 1;
           ctx.strokeRect(w/2 - 120, h/2 + 20, 240, 35);
-          ctx.fillStyle = resumeSel ? C.textCyan : '#557777';
+          ctx.fillStyle = resumeSel ? C.textCyan : '#9ac8ce';
           ctx.font = `${resumeSel ? 'bold ' : ''}12px 'Press Start 2P', monospace`;
           ctx.fillText((resumeSel ? '> ' : '') + 'RESUME' + (resumeSel ? ' <' : ''), w / 2, h / 2 + 44);
           
@@ -6682,13 +6689,13 @@ function init() {
           ctx.strokeStyle = quitSel ? '#ff4444' : '#553333';
           ctx.lineWidth = quitSel ? 3 : 1;
           ctx.strokeRect(w/2 - 120, h/2 + 65, 240, 35);
-          ctx.fillStyle = quitSel ? '#ff4444' : '#775555';
+          ctx.fillStyle = quitSel ? '#ff7373' : '#df9e9e';
           ctx.font = `${quitSel ? 'bold ' : ''}12px 'Press Start 2P', monospace`;
           ctx.fillText((quitSel ? '> ' : '') + 'QUIT TO MENU' + (quitSel ? ' <' : ''), w / 2, h / 2 + 89);
           
           // Controls hint
-          ctx.fillStyle = '#555555';
-          ctx.font = "7px 'Press Start 2P', monospace";
+          ctx.fillStyle = '#a4b6c2';
+          ctx.font = "8px 'Press Start 2P', monospace";
           ctx.fillText(Touch.active ? 'TAP TO SELECT' : (Input.gamepad ? 'D-PAD: SELECT    A: CONFIRM' : 'UP/DOWN: SELECT    ENTER: CONFIRM'), w / 2, h / 2 + 120);
         }
         if (game.state === 'levelup') {

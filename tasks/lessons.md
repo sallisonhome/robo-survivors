@@ -63,3 +63,10 @@ A running log of corrections from the user. Every entry pairs a mistake with a r
 - Telemetry must be at-least-once: keep events until the server confirms them, persist the queue, retry with backoff, and dedupe server-side by event id.
 - QA tracking on the engine the user actually uses (iPhone = WebKit, via `p.webkit` + `devices['iPhone 14']`) and under failure (offline, 5xx, reload with unsent queue, background/foreground), not only the happy path in Chromium.
 - Don't present a likely cause as the answer when the data can't distinguish it. Say what's unknown and add the instrumentation that will tell.
+
+## 2026-12-12: Verify whether the player is alive before testing pause
+
+The scripted five-second movement in qa_game can hit a fatal obstacle before
+Escape. During the 1.5-second animation the state is still playing. Test live
+pause/resume/quit separately from repeated Escape during death; assert one
+run_end per run and its reason, not just the final screen.
