@@ -5,9 +5,20 @@
 - [x] Ignore pause only during pending death; verify live pause and death events
 - [x] Improve title and pause legibility
 - [x] Separate crowded HUD elements
-- [ ] Measure heavy scene, evaluate rendering cost and HiDPI
+- [x] Measure heavy scene and cull rendering without changing RNG
+- [ ] Evaluate HiDPI and orientation changes
 - [ ] Evaluate accessible effects, audio and browser lifecycle
 - [ ] Review evidence and request PR approval
+
+### Local render check
+
+Chromium 1280×720, seeded paused wave 10 plus 400 enemies (521 total).
+Three paired runs vs 06340fd, 120 frames each after warmup. Median of
+mean drawWorld JS times 2.41 to 0.77 ms; median p95 3.1 to 1.4 ms.
+RAF remained about 60 FPS, p95 interval 16.7 to 16.8 ms. No FPS gain claimed.
+Enemy filter arrays in 120 active wave-system ticks: 240 to 0. Not a GC
+pause measurement. Separate fixed-time, font-ready parity fixture compared
+three zoom levels, all nine types, RNG state and enemy data: identical.
 
 # Admin portal (feat/admin-portal) — 2026-10-22
 

@@ -1930,8 +1930,16 @@ function fireEnemyBullet(fromX, fromY, toX, toY, speed, dmg, type) {
 }
 
 function drawEnemies(ctx) {
+  // World-space padding covers materialization (2.5 * 28), shake and outlines.
+  const pad = 96;
+  const left = game.camX - pad, right = game.camX + game.width / game.camZoom + pad;
+  const top = game.camY - pad, bottom = game.camY + game.height / game.camZoom + pad;
   for (const e of game.enemies) {
     if (!e.active) continue;
+    const flash = e.spawnTimer <= 0 && e.special._flashTimer > 0;
+    if (flash) e.special._flashTimer -= 1/60;
+    // Progs use the shared RNG for glitches. Skipping one changes future spawns.
+    if (e.type !== 'prog' && (e.x < left || e.x > right || e.y < top || e.y > bottom)) continue;
     
     ctx.save();
     ctx.translate(e.x, e.y);
@@ -1950,8 +1958,6 @@ function drawEnemies(ctx) {
       continue;
     }
     
-    const flash = e.special._flashTimer > 0;
-    if (flash) e.special._flashTimer -= 1/60;
     const s = e.size;
     
     switch (e.type) {
@@ -4059,13 +4065,16 @@ function updateWaveSystem(dt) {
     }
   }
   
-  // Periodic grunt march sound when many grunts on screen
-  const gruntCount = game.enemies.filter(e => e.active && e.type === 'grunt').length;
+  // Only the two sound thresholds matter. Avoid two temporary arrays per tick.
+  let gruntCount = 0, hasBrain = false;
+  for (const e of game.enemies) {
+    if (!e.active) continue;
+    if (e.type === 'grunt') gruntCount++;
+    if (e.type === 'brain') hasBrain = true;
+    if (hasBrain && gruntCount > 10) break;
+  }
   if (gruntCount > 10 && Math.random() < 0.01) SFX.gruntMarch();
-  
-  // Brain ambient sound
-  const brainCount = game.enemies.filter(e => e.active && e.type === 'brain').length;
-  if (brainCount > 0 && Math.random() < 0.005) SFX.brainAmbient();
+  if (hasBrain && Math.random() < 0.005) SFX.brainAmbient();
 }
 
 // ============================================================================
