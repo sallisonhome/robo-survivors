@@ -7,7 +7,15 @@ function createArena(overlay) {
   const options = new URLSearchParams(location.search);
   const tiers = ['high', 'medium', 'low'];
   const forced = tiers.indexOf(options.get('quality'));
-  let tier = Math.max(0, forced), samples = 0, slow = 0, failed = false;
+  let tier = Math.max(0, forced), failed = false;
+  // Adaptive quality. Effects stay on unless frames are slow for a sustained stretch:
+  // - ignore the first seconds of each stretch of play (run start, resume, level-up),
+  // - judge "slow" against this device's own refresh rate, measured outside gameplay,
+  //   so a 30 fps cap (e.g. iPhone Low Power Mode) is not mistaken for overload,
+  // - step down one tier only after three slow 2-second windows in a row,
+  // - step back up after ~8 s of smooth frames; if the higher tier fails again
+  //   within 20 s, stay at the lower tier for the rest of the session.
+  const governor = createQualityGovernor(forced >= 0);
   const tau = 2 * Math.PI;
   const screen = `#version 300 es
     out vec2 uv;
@@ -495,16 +503,11 @@ function createArena(overlay) {
       if(failed)return;
       const showing=['playing','paused','levelup','highscore_entry','gameover'].includes(game.state)
         || (game.state==='title' && game.attractPhase===1);
+      // Refresh rate is sampled only on screens without the 3D arena.
+      tier=governor.update(tier,delta,game.state==='playing' && !document.hidden,!showing && !document.hidden);
       if(!showing){canvas.style.display='none';return;}
-      if(forced<0 && tier<2 && game.state==='playing' && delta>0 && delta<500){
-        samples++;
-        if(delta>21)slow++;
-        if(samples===60){
-          if(slow>12)tier++;
-          slow=0;samples=0;
-        }
-      }
     },
+    get governor(){return governor.debug();},
     draw(sx,sy){
       try{
         render(sx,sy);
@@ -527,5 +530,58 @@ function createArena(overlay) {
         }
       }
     }
+  };
+}
+
+// Pure timing logic so it can be tested without WebGL. All timing comes from frame
+// deltas (milliseconds), never the wall clock.
+function createQualityGovernor(locked) {
+  const WINDOW_MS = 2000;      // judgement window length
+  const GRACE_MS = 3000;       // ignore frames at the start of each stretch of play
+  const SLOW_SHARE = 0.25;     // a window is slow if a quarter of its frames are slow
+  const SMOOTH_SHARE = 0.05;   // and smooth if almost none are
+  const DOWN_AFTER = 3, UP_AFTER = 4, RELAPSE_MS = 20000;
+  const idle = [];             // recent frame times outside gameplay (refresh estimate)
+  let clock = 0, playedThisStretch = -1, frames = 0, slow = 0, elapsed = 0, slowRun = 0, smoothRun = 0;
+  let floor = 0, raisedAt = -Infinity, raisedTo = -1;
+  function refresh() {
+    if (idle.length < 20) return 1000 / 60;
+    const sorted = idle.slice().sort((a, b) => a - b);
+    return Math.min(1000 / 24, Math.max(1000 / 240, sorted[sorted.length >> 1]));
+  }
+  function resetWindow() { frames = 0; slow = 0; elapsed = 0; }
+  return {
+    update(tier, delta, playing, sampleRefresh) {
+      if (locked || !(delta > 0) || delta > 500) { if (!playing) playedThisStretch = -1; return tier; }
+      clock += delta;
+      const now = clock;
+      if (!playing) {
+        if (sampleRefresh) { idle.push(delta); if (idle.length > 120) idle.shift(); }
+        playedThisStretch = -1; resetWindow(); slowRun = 0; smoothRun = 0;
+        return tier;
+      }
+      playedThisStretch = playedThisStretch < 0 ? 0 : playedThisStretch + delta;
+      if (playedThisStretch < GRACE_MS) return tier;
+      frames++; elapsed += delta;
+      if (delta > Math.max(21, refresh() * 1.5)) slow++;
+      if (elapsed < WINDOW_MS || frames < 30) return tier;
+      const share = slow / frames;
+      resetWindow();
+      if (share > SLOW_SHARE) { slowRun++; smoothRun = 0; }
+      else if (share < SMOOTH_SHARE) { smoothRun++; slowRun = 0; }
+      else { slowRun = 0; smoothRun = 0; }
+      if (slowRun >= DOWN_AFTER && tier < 2) {
+        // A tier we just climbed back to failed again: keep the lower tier from now on.
+        if (tier === raisedTo && now - raisedAt < RELAPSE_MS) floor = Math.max(floor, tier + 1);
+        slowRun = 0; smoothRun = 0;
+        return tier + 1;
+      }
+      if (smoothRun >= UP_AFTER && tier > floor) {
+        smoothRun = 0; slowRun = 0; raisedAt = now; raisedTo = tier - 1;
+        return tier - 1;
+      }
+      return tier;
+    },
+    debug() { return { refreshMs: +refresh().toFixed(2), floor, slowRun, smoothRun }; },
   };
 }
