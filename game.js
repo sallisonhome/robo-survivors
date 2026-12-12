@@ -6923,10 +6923,13 @@ function init() {
     // Screen flash
     if (game.flashTimer > 0) {
       game.flashTimer -= 1/60;
-      ctx.fillStyle = game.flashColor;
-      ctx.globalAlpha = Math.max(0, game.flashTimer / 0.3) * effects.flash;
-      ctx.fillRect(0, 0, game.width, game.height);
-      ctx.globalAlpha = 1;
+      // The arena applies Stompy's white flash as a localized gold burst.
+      if (!arena || game.flashColor !== '#ffffff') {
+        ctx.fillStyle = game.flashColor;
+        ctx.globalAlpha = Math.max(0, game.flashTimer / 0.3) * effects.flash;
+        ctx.fillRect(0, 0, game.width, game.height);
+        ctx.globalAlpha = 1;
+      }
     }
     
     // Smart bomb visual effect (expanding rings + flash)

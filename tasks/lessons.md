@@ -2,6 +2,16 @@
 
 A running log of corrections from the user. Every entry pairs a mistake with a rule to prevent it next time.
 
+## 3D impacts: inspect the zero-time frame
+
+**Mistake:** Stompy's inherited full-screen white Canvas flash turned the
+whole arena gray even though the underlying WebGL effect was localized.
+
+**Rule:** Capture activation at zero elapsed time as well as during decay.
+Check the final composite, including the HUD and distant background. Add
+localized light before bloom, scale it with the session flash setting and
+use elapsed seconds rather than counting frames for its duration.
+
 ---
 
 ## 2026-05-27 — Guessing about portrait mode

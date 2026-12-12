@@ -446,6 +446,19 @@ function createArena(overlay) {
     gl.enable(gl.DEPTH_TEST);
     box.flush();plate.flush();spike.flush();dome.flush();
     gl.disable(gl.DEPTH_TEST);
+    // Use Stompy's elapsed seconds rather than the legacy 60 Hz flash ticks.
+    // Add light after drawing armor but before bloom, never over the UI.
+    if(stompyActive && game.state==='playing' && stompyTimer>29.84 && effects.flash){
+      const f=1-(30-stompyTimer)/.16;
+      const {x,y}=game.player;
+      light(x,y-15,238-41*f,0xb2680e);
+      light(x,y-15,76,0x99764d);
+      gl.enable(gl.BLEND);
+      gl.blendColor(0,0,0,f*f*effects.flash);
+      gl.blendFunc(gl.CONSTANT_ALPHA,gl.ONE);
+      spill.flush();
+      gl.disable(gl.BLEND);
+    }
     gl.bindVertexArray(null);
     if(bloom){
       gl.bindFramebuffer(gl.FRAMEBUFFER,highlights.f);
