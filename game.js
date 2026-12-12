@@ -4112,6 +4112,16 @@ function drawWorld(ctx) {
   }
   
   ctx.translate(-game.camX + shakeX, -game.camY + shakeY);
+  if (arena && arena.draw(shakeX, shakeY)) {
+    // These layers already use the floor's exact XY projection. Preserve the
+    // original chain-lightning RNG calls before consuming Prog glitch RNG.
+    drawWeapons(ctx);
+    arena.finishEnemies();
+    drawProjectiles(ctx);
+    drawWorldEffects(ctx);
+    ctx.restore();
+    return;
+  }
   
   // Background grid
   const camL = Math.floor(game.camX / GRID_SIZE) * GRID_SIZE;
@@ -4168,7 +4178,11 @@ function drawWorld(ctx) {
     ctx.restore();
   }
   
-  // Particles
+  drawWorldEffects(ctx);
+  ctx.restore();
+}
+
+function drawWorldEffects(ctx) {
   particles.forEach(p => {
     const alpha = p.life / p.maxLife;
     ctx.globalAlpha = alpha;
@@ -4187,8 +4201,6 @@ function drawWorld(ctx) {
     ctx.fillText(ft.text, ft.x, ft.y);
   }
   ctx.globalAlpha = 1;
-  
-  ctx.restore();
 }
 
 function drawHUD(ctx) {
@@ -6353,9 +6365,14 @@ function pauseEffects(ctx) {
   }
 }
 
+let arena = null;
 function init() {
   game.canvas = document.getElementById('gameCanvas');
   game.ctx = game.canvas.getContext('2d');
+  if (new URLSearchParams(location.search).get('render') !== '2d' && typeof createArena === 'function') {
+    try { arena = createArena(game.canvas); }
+    catch (error) { console.warn('3D unavailable; using 2D.', error); }
+  }
   
   // Simulation, menus and pointer events stay in CSS pixels. Limit extra
   // backing-store work to 2x per axis and roughly one 4K frame.
@@ -6735,6 +6752,7 @@ function init() {
     // Render
     const ctx = game.ctx;
     ctx.clearRect(0, 0, game.width, game.height);
+    if (arena) arena.frame(delta);
     
     switch (game.state) {
       case 'title':

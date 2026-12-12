@@ -74,3 +74,10 @@ run_end per run and its reason, not just the final screen.
 Keep a fresh local score fixture per suite. Repeated high-score tests fill
 the board; an equal score may no longer qualify. For offline recovery check
 hs_submit as well as run_start and run_end, not just an empty queue.
+
+## 2026-12-12: Validate the control premise before changing projection
+
+Mouse clicks target menus; there is no mouse aim. Treat an input method
+as a gameplay change, not a rendering fix. Check the actual input vectors
+against rendered floor positions, not just the camera formula. Also check
+the RNG stream: drawing a Prog consumes random numbers even offscreen.

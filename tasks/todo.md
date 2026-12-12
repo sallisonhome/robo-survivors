@@ -1,3 +1,9 @@
+# Prototype: optional 60-degree arena renderer
+
+- [ ] Preserve simulation, input, HUD and overlay geometry; add WebGL2 and fallback.
+- [ ] Test both modes and fallback, timing tiers, directions, lifecycle and analytics.
+- [ ] Compare matched screenshots; document tradeoffs and recommendation.
+
 # Modernize v2: presentation
 
 - [x] Audit baseline and document scope in modernize-plan.md
