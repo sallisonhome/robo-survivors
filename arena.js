@@ -416,7 +416,6 @@ function createArena(overlay) {
       light(g.x,g.y,14,c&0x3f3f3f);
     });
     game.enemyBullets.forEach(b=>{if(visible(b))light(b.x,b.y,30,0xe6420a);});
-    if(game.smartBombFlash>0 && effects.flash)light(game.player.x,game.player.y,350,0x477f92);
     // Several dozen particles can start on the same pixel. Limit additive
     // spill locally instead of turning every detonation into a white disc.
     const litCells=new Set();

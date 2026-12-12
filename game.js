@@ -4126,6 +4126,10 @@ function drawWorld(ctx) {
     const age = 30 - stompyTimer;
     shakeY += 19 * Math.sin(age * 28) * Math.exp(-age * 7) * effects.shake;
   }
+  if (arena && game.smartBombFlash > 0) {
+    const age = .4 - game.smartBombFlash;
+    shakeY -= 16 * Math.sin(age * 35) * Math.exp(-age * 9) * effects.shake;
+  }
   ctx.translate(-game.camX + shakeX, -game.camY + shakeY);
   if (arena && arena.draw(shakeX, shakeY)) {
     // These layers already use the floor's exact XY projection. Preserve the
@@ -6922,7 +6926,7 @@ function init() {
     }
     
     // Smart bomb visual effect (expanding rings + flash)
-    drawSmartBombEffect(ctx);
+    if (!arena) drawSmartBombEffect(ctx);
     if (frameMeter) frameMeter(ctx, delta);
     
     requestAnimationFrame(gameLoop);

@@ -8,12 +8,13 @@ function createArenaSound() {
     shockwave:[179,36,.36,.13,.14], lightning:[3100,470,.16,.47,.095],
     flame:[150,69,.38,.89,.11], spread:[365,81,.13,.52,.09],
     mines:[745,1660,.11,.03,.065], plasma:[480,114,.28,.07,.095],
-    blast:[144,34,.38,.45,.16], stompy:[119,31,.65,.16,.56]
+    blast:[144,34,.38,.45,.16], stompy:[119,31,.65,.16,.56],
+    bomb:[135,32,1.02,.23,.32]
   };
   const buffers=new Map(), last=new Map();
   let playing=0;
   return function sound(id,level=getWeaponLevel(id)){
-    if(!audioCtx || !sfxGain || !effects.sound || !level || playing>=10)return;
+    if(!audioCtx || !sfxGain || !effects.sound || !level || playing>=(id==='bomb'?11:10))return;
     const now=audioCtx.currentTime;
     if(now-(last.get(id)??-1)<(id==='flame'?.25:.064))return;
     last.set(id,now);
@@ -25,7 +26,7 @@ function createArenaSound() {
       let phase=0, seed=733, filtered=0;
       for(let i=0;i<size;i++){
         const u=i/size;
-        phase+=2*Math.PI*(to+(from-to)*(1-u)**3)*(1+level*.027)/rate;
+        phase+=2*Math.PI*(to+(from-to)*(1-u)**(id==='bomb'?15:3))*(1+level*.027)/rate;
         seed=(Math.imul(seed,1664525)+1013904223)>>>0;
         const n=seed/2147483648-1;
         filtered+=(n-filtered)*(id==='flame'?.06:.21);
@@ -33,7 +34,8 @@ function createArenaSound() {
         const harmonics=Math.sin(phase)+.04*level*Math.sin(phase*2.01)+.022*level*Math.sin(phase*3.04);
         const chop=id==='lightning'?.16+.84*Math.abs(Math.sin(u*(4+level)*Math.PI))**4:1;
         const attack=id==='missiles'?Math.min(1,.35+u*4):Math.min(1,i/40);
-        data[i]=((1-noise)*harmonics+noise*grain)*chop*attack*(1-u)**2*gain*(.77+level*.06);
+        const echo=id==='bomb' && u>.14?.19*data[i-Math.floor(rate*.13)]:0;
+        data[i]=((1-noise)*harmonics+noise*grain)*chop*attack*(1-u)**2*gain*(.77+level*.06)+echo;
       }
       buffers.set(key,buffer);
     }
@@ -51,6 +53,44 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
   const {cos,sin}=Math;
   const impacts=new WeakSet(), detonations=[];
   let previous=[], mineList, tier, visible, t, state, level;
+  let lastBomb=0;
+  const lastEnemies=[], fractured=[];
+
+  function rupture(){
+    const remaining=game.smartBombFlash;
+    if(remaining>0 && remaining>lastBomb){
+      sound('bomb',8);
+      fractured.length=0;
+      for(const e of lastEnemies)if(!e.active)fractured.push(e);
+    }
+    lastEnemies.length=0;
+    for(const e of game.enemies)if(e.active && visible(e))lastEnemies.push(e);
+    lastBomb=remaining;
+    if(remaining<=0){fractured.length=0;return;}
+    const f=1-remaining/.4, p=game.player;
+    for(const e of fractured){
+      const c=parseInt(e.color.slice(1),16);
+      const outward=Math.atan2(e.y-p.y,e.x-p.x);
+      const count=11-4*tier;
+      for(let j=0;j<count;j++){
+        const a=j*2.4+outward,d=(.22+f)*e.size*(.71+.26*sin(j*37));
+        const drift=f*(36+14*sin(j*15));
+        const x=e.x+d*cos(a)+drift*cos(outward);
+        const y=e.y+d*sin(a)+drift*sin(outward);
+        const r=(1-f)*(5+e.size*.25);
+        box(x,y,5+sin(f*Math.PI)*(24+14*sin(j)),r*1.5,r*.67,r,
+          j%4?c:0x536887,.14,a+f*6);
+      }
+    }
+    // Move the light outward with the front instead of bleaching the hero.
+    if(effects.flash && tier<2){
+      const radius=45+f*235;
+      for(let j=0;j<18;j++){
+        const a=tau*j/18;
+        light(p.x+cos(a)*radius,p.y+sin(a)*radius,50*(1-f),0x033153);
+      }
+    }
+  }
 
   function shot(b){
     if(!visible(b))return;
@@ -118,6 +158,7 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
 
   function prepare(detail,inView){
     tier=detail;visible=inView;t=game.runTime;state=weaponState;level=getWeaponLevel;
+    rupture();
     if(!game.player.alive)return;
     game.playerBullets.forEach(shot);
     const mines=state.mines.placed;
@@ -273,6 +314,34 @@ function createArsenal({box,plate,spike,dome,light,shadow}){
       ctx.restore();
     }
     for(const arc of state.lightning.arcs)bolt(ctx,arc,level('lightning'));
+    if(game.smartBombFlash>0){
+      const f=1-game.smartBombFlash/.4;
+      const far=Math.hypot(game.width,game.height)/game.camZoom;
+      const r=32+far*.78*(1-(1-f)**1.5);
+      const alpha=1-f;
+      if(effects.flash){
+        const pulse=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,r+14);
+        pulse.addColorStop(0,'rgba(0,0,0,0)');
+        pulse.addColorStop(.68,'rgba(0,120,255,.05)');
+        pulse.addColorStop(.94,'rgba(33,208,255,.22)');
+        pulse.addColorStop(1,'rgba(190,241,255,0)');
+        ctx.globalAlpha=alpha*effects.flash;
+        ctx.fillStyle=pulse;
+        ctx.fillRect(p.x-r-14,p.y-r-14,2*r+28,2*r+28);
+        circle(ctx,p.x,p.y,r+6,'#ff3d86',4,.8*alpha*effects.flash);
+        circle(ctx,p.x,p.y,r-6,'#00f2ff',6,.9*alpha*effects.flash);
+      }
+      circle(ctx,p.x,p.y,r,'#eaffff',3,alpha);
+      circle(ctx,p.x,p.y,r*.6,'#16efff',2,.75*alpha);
+      ctx.beginPath();
+      const n=54-tier*18;
+      for(let i=0;i<n;i++){
+        const a=tau*i/n,d=r*(.9+.07*sin(i*7));
+        ctx.moveTo(p.x+cos(a)*d,p.y+sin(a)*d);
+        ctx.lineTo(p.x+cos(a)*(r+12),p.y+sin(a)*(r+12));
+      }
+      stroke(ctx,'#cbfbff',2,.7*alpha);
+    }
     if(stompyActive){
       const age=30-stompyTimer;
       for(let j=0;j<3-tier;j++){
