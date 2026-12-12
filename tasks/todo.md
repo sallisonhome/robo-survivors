@@ -10,6 +10,17 @@
 - [x] Evaluate accessible effects, audio and browser lifecycle
 - [x] Review evidence and prepare draft for PR approval
 - [x] Approved #5: weekly top 25 and qualification share Monday 00:00 America/New_York
+- [x] Approved daily reset: TODAY and qualification share midnight America/New_York
+
+### Daily reset review
+
+Both boards use the same New York midnight helper. Across Chromium and WebKit
+in New York, Los Angeles, London and Tokyo, 8,019 time checks per combination
+matched zoneinfo for daily and weekly cutoffs and the prior weekly implementation.
+Checked every minute across the 23-hour days March 8, 2026 and March 14, 2027,
+the 25-hour day November 1, 2026 and two ordinary Sundays. Both 01:30 scores
+survived the fall-back transition. Tested daily-only qualification, ties and
+rank 25, four live lifecycle profiles and eight analytics recovery scenarios.
 
 ### Weekly reset review
 
@@ -17,8 +28,8 @@ Chromium and WebKit each matched an independent zoneinfo oracle in New York,
 Los Angeles, London and Tokyo. Per engine/zone: 864 hourly and boundary
 checks including the weeks of March 8 and November 1, 2026, March 14, 2027,
 an ordinary Sunday and the year change. Sunday entries remained until Monday
-midnight. Fixture checks covered rank 25 and ties. Daily remains device-local;
-all-time is unchanged. Four lifecycle and eight reliability scenarios passed.
+midnight. Fixture checks covered rank 25 and ties. This first weekly change
+left daily device-local until the subsequent daily approval. All-time unchanged.
 
 ### Local review
 
