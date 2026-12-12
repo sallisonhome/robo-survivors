@@ -70,3 +70,7 @@ The scripted five-second movement in qa_game can hit a fatal obstacle before
 Escape. During the 1.5-second animation the state is still playing. Test live
 pause/resume/quit separately from repeated Escape during death; assert one
 run_end per run and its reason, not just the final screen.
+
+Keep a fresh local score fixture per suite. Repeated high-score tests fill
+the board; an equal score may no longer qualify. For offline recovery check
+hs_submit as well as run_start and run_end, not just an empty queue.

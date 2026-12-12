@@ -4178,6 +4178,7 @@ function drawHUD(ctx) {
   const p = game.player;
   const w = game.width;
   const h = game.height;
+  const narrow = w < 680;
   
   ctx.save();
   ctx.font = "bold 14px 'Press Start 2P', monospace";
@@ -4185,13 +4186,13 @@ function drawHUD(ctx) {
   // Score — top left
   ctx.fillStyle = C.textWhite;
   ctx.textAlign = 'left';
-  ctx.fillText(`SCORE ${p.score.toLocaleString()}`, 16, 30);
+  ctx.fillText(`SCORE ${p.score.toLocaleString()}`, 16, 30, narrow ? w - 160 : w / 2 - 110);
   
   // High score — top center
-  ctx.textAlign = 'center';
+  ctx.textAlign = narrow ? 'left' : 'center';
   ctx.font = "10px 'Press Start 2P', monospace";
   ctx.fillStyle = C.textCyan;
-  ctx.fillText(`HI ${game.sessionHigh.toLocaleString()}`, w / 2, 24);
+  ctx.fillText(`HI ${game.sessionHigh.toLocaleString()}`, narrow ? 16 : w / 2, narrow ? 48 : 24, narrow ? w - 180 : 170);
   
   // Wave — top right
   ctx.textAlign = 'right';
@@ -4217,7 +4218,7 @@ function drawHUD(ctx) {
   }
   
   // HP bar — bottom left
-  const hpBarW = 200;
+  const hpBarW = Math.min(200, w - 180);
   const hpBarH = 14;
   const hpX = 16;
   const hpY = h - 50;
@@ -4253,13 +4254,15 @@ function drawHUD(ctx) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffcc00';
     ctx.font = "8px 'Press Start 2P', monospace";
-    ctx.fillText(`BOMBS: ${game.smartBombs}  ${Touch.active ? '' : '[' + (Input.gamepad ? 'RB' : 'SPACE') + ']'}`, w / 2, xpY - 4);
+    const bombX = narrow ? w / 2 + (Touch.active ? 16 : 40) : w / 2;
+    ctx.fillText(`BOMBS: ${game.smartBombs}  ${Touch.active ? '' : '[' + (Input.gamepad ? 'RB' : 'SPACE') + ']'}`, bombX, xpY - 4);
     // Bomb icons
     for (let i = 0; i < Math.min(game.smartBombs, 10); i++) {
       ctx.fillStyle = '#ffcc00';
       ctx.globalAlpha = 0.8;
       ctx.beginPath();
-      ctx.arc(w / 2 - 60 + i * 14, xpY - 16, 4, 0, Math.PI * 2);
+      const iconX = narrow ? bombX - (Touch.active ? 52 : 80) - i * 9 : w / 2 - 60 + i * 14;
+      ctx.arc(iconX, xpY - (narrow ? 8 : 16), narrow ? 3 : 4, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -4285,7 +4288,7 @@ function drawHUD(ctx) {
   // Active weapons — bottom right
   ctx.textAlign = 'right';
   ctx.font = "7px 'Press Start 2P', monospace";
-  let weapY = h - 80;
+  let weapY = h - 44 - Math.max(0, p.weapons.length - 1) * 12;
   for (const w2 of p.weapons) {
     const def = WEAPONS.find(d => d.id === w2.id);
     if (def) {
@@ -4300,7 +4303,8 @@ function drawHUD(ctx) {
     ctx.textAlign = 'center';
     ctx.font = "bold 20px 'Press Start 2P', monospace";
     ctx.fillStyle = stompyTimer <= 5 ? '#ff4444' : '#ffcc00';
-    ctx.fillText(`STOMPY: ${Math.ceil(stompyTimer)}s`, w / 2, 60);
+    ctx.textAlign = narrow ? 'left' : 'center';
+    ctx.fillText(`STOMPY: ${Math.ceil(stompyTimer)}s`, narrow ? 16 : w / 2, narrow ? 74 : 60, narrow ? w - 180 : 240);
   }
   
   // Wave announcement
@@ -4369,9 +4373,10 @@ function drawHUD(ctx) {
     ctx.save();
     ctx.globalAlpha = popAlpha * 0.9;
     ctx.fillStyle = game.humanDeathPopCount <= 3 ? '#ff0000' : '#ff4444';
-    ctx.font = `bold ${Math.floor(36 * popScale)}px 'Press Start 2P', monospace`;
+    const popSize = Math.min(36, (w - 32) / 12);
+    ctx.font = `bold ${Math.floor(popSize * popScale)}px 'Press Start 2P', monospace`;
     ctx.textAlign = 'center';
-    ctx.fillText(`${game.humanDeathPopCount} HUMANS LEFT`, game.width / 2, game.height * 0.35);
+    ctx.fillText(`${game.humanDeathPopCount} HUMANS LEFT`, w / 2, h * 0.35, w - 32);
     if (game.humanDeathPopCount <= 3 && game.humanDeathPopCount > 0) {
       ctx.font = "14px 'Press Start 2P', monospace";
       ctx.fillStyle = '#ff6666';
@@ -4387,9 +4392,11 @@ function drawHUD(ctx) {
 }
 
 function drawMinimap(ctx) {
-  const mmSize = 140;
+  // Leave room for the low-survivor warning above and the touch bomb below.
+  const mmSize = Math.floor(Math.min(140, game.height * 0.23, game.width * 0.30,
+    Math.max(68, game.height * 0.35 - 126)));
   const mmX = game.width - mmSize - 12;
-  const mmY = 50;
+  const mmY = 82;
   const scale = mmSize / WORLD_W;
   
   // Background
