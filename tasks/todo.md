@@ -1,9 +1,11 @@
 # Modernize v2: presentation
 
 - [x] Audit baseline and document scope in modernize-plan.md
-- [ ] Separate initials countdown and verify submission
+- [x] Separate initials countdown and verify submission
 - [ ] Improve title and pause legibility
 - [ ] Separate crowded HUD elements
+- [ ] Measure heavy scene, evaluate rendering cost and HiDPI
+- [ ] Evaluate accessible effects, audio and browser lifecycle
 - [ ] Review evidence and request PR approval
 
 # Admin portal (feat/admin-portal) — 2026-10-22

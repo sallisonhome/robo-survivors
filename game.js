@@ -6060,6 +6060,7 @@ function submitHighScore() {
 function drawHighScoreEntry(ctx) {
   const w = game.width;
   const h = game.height;
+  const compact = h < 560;
   
   ctx.fillStyle = 'rgba(0,0,0,0.85)';
   ctx.fillRect(0, 0, w, h);
@@ -6068,7 +6069,7 @@ function drawHighScoreEntry(ctx) {
   
   // Title
   ctx.fillStyle = C.textYellow;
-  ctx.font = "bold 24px 'Press Start 2P', monospace";
+  ctx.font = `bold ${Math.min(24, Math.floor((w - 24) / 16))}px 'Press Start 2P', monospace`;
   const titlePulse = 1 + Math.sin(game.time * 4) * 0.05;
   ctx.save();
   ctx.translate(w / 2, h * 0.15);
@@ -6089,7 +6090,7 @@ function drawHighScoreEntry(ctx) {
   // Initials entry
   ctx.fillStyle = C.textWhite;
   ctx.font = "12px 'Press Start 2P', monospace";
-  ctx.fillText('ENTER YOUR INITIALS', w / 2, h * 0.42);
+  ctx.fillText('ENTER YOUR INITIALS', w / 2, h * (compact ? 0.38 : 0.42));
   
   // The 3 slots — bigger on mobile for touch
   const slotW = isMobile ? 70 : 50;
@@ -6149,28 +6150,31 @@ function drawHighScoreEntry(ctx) {
     ctx.fillText(btnLabel, w / 2, h * 0.82 + 12);
   }
   
-  // Controls hint
-  ctx.fillStyle = '#666666';
-  ctx.font = "7px 'Press Start 2P', monospace";
+  // Keep instructions clear of both the arrows and the fixed NEXT/DONE hitbox.
+  ctx.fillStyle = '#b3babc';
+  ctx.font = "8px 'Press Start 2P', monospace";
+  const hintY = h * 0.82 - 29;
   if (Touch.active) {
-    ctx.fillText('TAP ARROWS TO CHANGE LETTER', w / 2, h * 0.92);
+    ctx.fillText('TAP ARROWS TO CHANGE LETTER', w / 2, hintY, w - 24);
   } else if (Input.gamepad) {
-    ctx.fillText('D-PAD: CHANGE LETTER     A: CONFIRM     B: BACK', w / 2, h * 0.75);
+    ctx.fillText('D-PAD: CHANGE LETTER     A: CONFIRM     B: BACK', w / 2, hintY, w - 24);
   } else {
-    ctx.fillText('UP/DOWN: CHANGE     ENTER: CONFIRM     BACKSPACE: BACK', w / 2, h * 0.75);
-    ctx.fillText('OR TYPE A LETTER KEY DIRECTLY', w / 2, h * 0.75 + 16);
+    ctx.fillText('UP/DOWN: CHANGE     ENTER: CONFIRM     BACKSPACE: BACK', w / 2, hintY, w - 24);
+    if (!compact) ctx.fillText('OR TYPE A LETTER KEY DIRECTLY', w / 2, hintY - 16);
   }
   
   // Arcade countdown timer (shared with game over)
   const hsCountdown = Math.max(0, Math.ceil(game.attractReturnTimer));
+  const timerY = h - (compact ? 10 : 30);
+  const timerSize = compact ? 14 : hsCountdown <= 5 ? 32 : 24;
+  ctx.fillStyle = '#b3babc';
+  ctx.font = "8px 'Press Start 2P', monospace";
+  ctx.fillText('TIME REMAINING', w / 2 - 30, timerY - (timerSize - 8) / 2);
   ctx.fillStyle = hsCountdown <= 5 ? '#ff4444' : hsCountdown <= 10 ? '#ffcc00' : '#00e5ff';
-  ctx.font = `bold ${hsCountdown <= 5 ? 32 : 24}px 'Press Start 2P', monospace`;
+  ctx.font = `bold ${timerSize}px 'Press Start 2P', monospace`;
   ctx.globalAlpha = hsCountdown <= 3 ? (0.5 + Math.sin(game.time * 8) * 0.5) : 0.8;
-  ctx.fillText(hsCountdown.toString(), w / 2, h * 0.86);
+  ctx.fillText(hsCountdown.toString(), w / 2 + 66, timerY);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = '#666666';
-  ctx.font = "6px 'Press Start 2P', monospace";
-  ctx.fillText('TIME REMAINING', w / 2, h * 0.9);
 }
 
 // ============================================================================
