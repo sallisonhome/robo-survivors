@@ -7,8 +7,29 @@
 - [x] Separate crowded HUD elements
 - [x] Measure heavy scene and cull rendering without changing RNG
 - [x] Bound HiDPI resolution, preserve logical coordinates and check rotation
-- [ ] Evaluate accessible effects, audio and browser lifecycle
-- [ ] Review evidence and request PR approval
+- [x] Evaluate accessible effects, audio and browser lifecycle
+- [x] Review evidence and prepare draft for PR approval
+
+### Local review
+
+Chromium desktop 1280×720, touch 390×844 and 844×390, and WebKit iPhone
+14 emulation: start, move or dash, pause, resume, pause, quit, restart,
+lethal damage, repeated Escape and initials submission passed. One quit
+and one death per two-run session, single hs_submit, matching score sid,
+no page errors. Retry suite: eight scenarios across the two engines, no
+duplicates or pending queue. StaleCheck deferred reload to title and kept sid.
+Only emulation, not a real handset, notch, audio output or controller test.
+
+Effect tiles respond to click or tap from pause; the existing pause opener
+is still Escape or controller Start. Tested zero shake, zero bomb flash,
+mute, alternate HUD toggle and restoration. Gesture and visibility tests
+observed running audio contexts and six decoded samples. At DPR 1, 1.25, 2
+and 3, portrait to landscape and back preserved logical touch targets.
+The browser's default safe viewport stays in place. No fullscreen control.
+
+Twenty-four Chromium synthetic title-key events applied by the next frame
+both before and after; no change to input polling. Keep flash timing and
+particle behavior unchanged pending a separate high-refresh display test.
 
 ### Local render check
 

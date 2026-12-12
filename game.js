@@ -596,7 +596,10 @@ const Touch = {
 // 6. AUDIO SYSTEM (Procedural Web Audio)
 // ============================================================================
 
+// Session-only presentation choices. Never write them into score or bind storage.
+const effects = { shake: 1, flash: 1, sound: 1, alternateHUD: false };
 let audioCtx = null;
+let outputGain = null;
 let masterGain = null;
 let sfxGain = null;
 let musicGain = null;
@@ -607,9 +610,12 @@ const sampleBuffers = {};
 function initAudio() {
   if (audioCtx) return;
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  outputGain = audioCtx.createGain();
+  outputGain.gain.value = effects.sound;
+  outputGain.connect(audioCtx.destination);
   masterGain = audioCtx.createGain();
   masterGain.gain.value = 0.9;
-  masterGain.connect(audioCtx.destination);
+  masterGain.connect(outputGain);
   sfxGain = audioCtx.createGain();
   sfxGain.gain.value = 1.0;
   sfxGain.connect(masterGain);
@@ -3622,10 +3628,10 @@ const stompyVoices = {
     this._playing = true;
     const src = audioCtx.createBufferSource();
     src.buffer = this._samples[sampleKey];
-    // Voice bypasses BOTH sfxGain AND masterGain — goes DIRECT to speakers
+    // Keep the voice independent of Stompy ducking, but respect user volume.
     const voiceGain = audioCtx.createGain();
     voiceGain.gain.value = volume;
-    src.connect(voiceGain).connect(audioCtx.destination);
+    src.connect(voiceGain).connect(outputGain);
     src.onended = () => { this._playing = false; };
     src.start();
   },
@@ -3642,7 +3648,7 @@ const stompyVoices = {
     osc.frequency.exponentialRampToValueAtTime(30, t + 0.3);
     gain.gain.setValueAtTime(0.8, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
-    osc.connect(gain).connect(audioCtx.destination);
+    osc.connect(gain).connect(outputGain);
     osc.start(t);
     osc.stop(t + 0.4);
     // Mid crack
@@ -3653,7 +3659,7 @@ const stompyVoices = {
     osc2.frequency.exponentialRampToValueAtTime(60, t + 0.15);
     gain2.gain.setValueAtTime(0.4, t);
     gain2.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
-    osc2.connect(gain2).connect(audioCtx.destination);
+    osc2.connect(gain2).connect(outputGain);
     osc2.start(t);
     osc2.stop(t + 0.2);
   },
@@ -3846,7 +3852,7 @@ function drawSmartBombEffect(ctx) {
   
   // Phase 1 (0-0.15): Bright white screen flash
   if (progress < 0.4) {
-    const flashAlpha = (1 - progress / 0.4) * 0.8;
+    const flashAlpha = (1 - progress / 0.4) * 0.8 * effects.flash;
     ctx.fillStyle = '#ffffff';
     ctx.globalAlpha = flashAlpha;
     ctx.fillRect(0, 0, game.width, game.height);
@@ -4102,7 +4108,7 @@ function drawWorld(ctx) {
   let shakeX = 0, shakeY = 0;
   if (game.shakeTimer > 0) {
     game.shakeTimer -= 1/60;
-    const intensity = game.shakeIntensity * (game.shakeTimer / 0.4);
+    const intensity = game.shakeIntensity * (game.shakeTimer / 0.4) * effects.shake;
     shakeX = Math.sin(game.time * 50) * intensity;
     shakeY = Math.cos(game.time * 37) * intensity;
   }
@@ -4238,7 +4244,8 @@ function drawHUD(ctx) {
   ctx.fillStyle = '#333333';
   ctx.fillRect(hpX, hpY, hpBarW, hpBarH);
   const hpFrac = p.hp / p.maxHp;
-  ctx.fillStyle = hpFrac > 0.3 ? C.hpBar : C.hpBarDmg;
+  ctx.fillStyle = effects.alternateHUD ? (hpFrac > 0.3 ? '#56b4e9' : '#ffac33')
+    : (hpFrac > 0.3 ? C.hpBar : C.hpBarDmg);
   ctx.fillRect(hpX, hpY, hpBarW * hpFrac, hpBarH);
   ctx.strokeStyle = '#666666';
   ctx.strokeRect(hpX, hpY, hpBarW, hpBarH);
@@ -4419,14 +4426,15 @@ function drawMinimap(ctx) {
   ctx.lineWidth = 1;
   ctx.strokeRect(mmX, mmY, mmSize, mmSize);
   
-  // Humans (green dots)
-  ctx.fillStyle = '#44ff44';
+  // Alternate mode also differentiates survivors by size, not just hue.
+  ctx.fillStyle = effects.alternateHUD ? '#56b4e9' : '#44ff44';
+  const dot = effects.alternateHUD ? 4 : 2;
   for (const h of game.humans) {
-    ctx.fillRect(mmX + h.x * scale - 1, mmY + h.y * scale - 1, 2, 2);
+    ctx.fillRect(mmX + h.x * scale - dot / 2, mmY + h.y * scale - dot / 2, dot, dot);
   }
   
   // Enemy density (red dots for clusters)
-  ctx.fillStyle = 'rgba(255,50,50,0.5)';
+  ctx.fillStyle = effects.alternateHUD ? '#ffac33' : 'rgba(255,50,50,0.5)';
   for (const e of game.enemies) {
     if (!e.active || e.type === 'electrode') continue;
     ctx.fillRect(mmX + e.x * scale - 0.5, mmY + e.y * scale - 0.5, 1, 1);
@@ -6284,6 +6292,41 @@ function startGame() {
   setTimeout(() => { SFX.gameStart(); }, 50);
 }
 
+// Quick adjustments above the existing pause menu. The same geometry is used
+// for drawing and hit testing so resizing never leaves stale targets.
+const effectKeys = ['shake', 'flash', 'sound', 'alternateHUD'];
+const effectNames = ['SHAKE', 'FLASH', 'SOUND', 'HUD'];
+function pauseEffects(ctx) {
+  const tileH = Math.min(44, Math.floor((game.height / 2 - 82) / 2));
+  if (tileH < 20) return;
+  for (let i = 0; i < effectKeys.length; i++) {
+    const key = effectKeys[i];
+    const x = game.width / 2 - 144 + (i % 2) * 148;
+    const y = game.height / 2 - 70 - tileH - (i < 2 ? tileH + 6 : 0);
+    if (!ctx) {
+      if (!Input.consumeClick(x, y, 140, tileH) && !Touch.consumeTap(x, y, 140, tileH)) continue;
+      if (key === 'alternateHUD') effects[key] = !effects[key];
+      else effects[key] = effects[key] === 0 ? 1 : effects[key] - 0.5;
+      if (key === 'sound' && outputGain) outputGain.gain.setTargetAtTime(effects.sound, audioCtx.currentTime, 0.01);
+      SFX.menuNav();
+      return;
+    }
+    const value = key === 'alternateHUD' ? (effects[key] ? 'ALT' : 'STD') : effects[key] * 100 + '%';
+    ctx.fillStyle = '#081621';
+    ctx.fillRect(x, y, 140, tileH);
+    ctx.strokeStyle = '#427284';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, 140, tileH);
+    ctx.font = "9px 'Press Start 2P', monospace";
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#b5c4cd';
+    ctx.fillText(effectNames[i], x + 10, y + tileH / 2 + 4);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = C.textCyan;
+    ctx.fillText(value, x + 130, y + tileH / 2 + 4);
+  }
+}
+
 function init() {
   game.canvas = document.getElementById('gameCanvas');
   game.ctx = game.canvas.getContext('2d');
@@ -6566,6 +6609,7 @@ function init() {
       }
     }
     if (game.state === 'paused') {
+      if (Input.mouseClicked || (Touch.active && Touch.tapX >= 0 && !Touch.tapConsumed)) pauseEffects(null);
       // Navigate
       if (Input.menuUp() || Input.menuDown()) {
         game.pauseMenuSelection = game.pauseMenuSelection === 0 ? 1 : 0;
@@ -6698,6 +6742,7 @@ function init() {
           ctx.strokeStyle = '#35586b';
           ctx.lineWidth = 2;
           ctx.strokeRect(w/2 - 144, h/2 - 60, 288, 202);
+          pauseEffects(ctx);
           ctx.textAlign = 'center';
           
           // Title
@@ -6773,7 +6818,7 @@ function init() {
     if (game.flashTimer > 0) {
       game.flashTimer -= 1/60;
       ctx.fillStyle = game.flashColor;
-      ctx.globalAlpha = game.flashTimer / 0.3;
+      ctx.globalAlpha = Math.max(0, game.flashTimer / 0.3) * effects.flash;
       ctx.fillRect(0, 0, game.width, game.height);
       ctx.globalAlpha = 1;
     }
