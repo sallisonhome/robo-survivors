@@ -401,7 +401,6 @@ const Touch = {
   
   _onTouchStart(e) {
     e.preventDefault();
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     const w = window.innerWidth;
     const h = window.innerHeight;
     
@@ -646,9 +645,14 @@ function playSample(name, volume) {
 }
 
 function resumeAudio() {
-  if (audioCtx && audioCtx.state === 'suspended') {
+  if (audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted')) {
     audioCtx.resume().catch(() => {});
   }
+}
+
+function unlockAudio() {
+  if (!audioCtx) initAudio();
+  resumeAudio();
 }
 
 // Sound priority system
@@ -6258,11 +6262,8 @@ function resetGame() {
 }
 
 function startGame() {
-  // Create audio context HERE inside direct user gesture — most reliable for iOS/Android
-  initAudio();
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
-  }
+  // Gamepad starts may not have generated a DOM gesture.
+  unlockAudio();
   // Play silent buffer to fully prime the audio pipeline
   if (audioCtx) {
     try {
@@ -6311,6 +6312,17 @@ function init() {
   
   Input.init();
   Touch.init();
+
+  // The frame loop is outside the original gesture. Unlock synchronously,
+  // and keep gesture retries for browsers that deny foreground resumption.
+  document.addEventListener('keydown', unlockAudio);
+  game.canvas.addEventListener('click', unlockAudio);
+  game.canvas.addEventListener('touchstart', unlockAudio, { passive: true });
+  game.canvas.addEventListener('touchend', unlockAudio, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') resumeAudio();
+  });
+  window.addEventListener('pageshow', resumeAudio);
   
   // Load high scores: try global API first, fall back to localStorage
   fetchGlobalScores();
