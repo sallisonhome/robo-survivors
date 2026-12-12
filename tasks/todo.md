@@ -6,7 +6,7 @@
 - [x] Stage bomb shockwave and disintegration without a blown-out center.
 - [x] Label upgrade levels consistently in both renderers.
 - [x] Bring 3D projectile and weapon effects into attract mode.
-- [ ] Check parity and lifecycle per item, then retries and tier costs.
+- [x] Check parity and lifecycle per item, then retries and tier costs.
 
 # Prototype: optional 60-degree arena renderer
 

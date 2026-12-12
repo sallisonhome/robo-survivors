@@ -5,7 +5,7 @@ play the full game, not a scripted wave. No gameplay, control, score,
 analytics or rules changes. Mouse aim would be an optional **MAJOR** proposal
 requiring approval, not a feature of either mode.
 
-**Recommendation: keep 2D as the production default.** I prefer the new
+**First preview (344e55c) observations:** I prefer the new
 player's outline and direction marker, the distinct tracked tanks and
 armored Hulks, and Stompy's size and gold silhouette. On a phone the
 rescue cross and rim help distinguish civilians, but replace the explicit
@@ -31,7 +31,8 @@ A small, local WebGL2 renderer uses four instanced solids, a tiled floor,
 directional and rim shading, emissive highlights, moving pools of light
 under shots and explosions, and a quarter-resolution bloom pass. The light
 pools illuminate the floor, not a per-pixel simulation of light on other
-robots. Weapon models share these meshes. The 2D canvas draws energy arcs,
+robots. Chain lightning also tints nearby armor by distance to the bolt.
+Weapon models share these meshes. The 2D canvas draws energy arcs,
 rings, enemy shots, particles, text, touch controls, HUD and menus, and
 owns all pointer input.
 
@@ -52,7 +53,7 @@ keeps ground coordinates identical to 2D; height projects upward by
 the original Prog glitch RNG after chain lightning and decrements hit
 flashes as before, including offscreen Progs.
 
-## Performance
+## Performance at first preview (344e55c)
 
 Override automatic selection with `&quality=high` (bloom, up to 1.5×),
 `&quality=medium` (no bloom, 1×), or `&quality=low` (no bloom, 0.72×).
@@ -93,7 +94,7 @@ favored 2D here; WebKit was slower across the board, especially at DPR 3,
 and the 3D path actually outpaced 2D there. The low tier saves only world
 rendering work, not overlay cost. Do not extrapolate to native Safari.
 
-## Verification
+## Verification at first preview
 
 - Replayed 35 fixed-clock frames in Chromium and WebKit against ede3ab6.
   RNG, player, enemy, civilian and bullet state matched in both modes.
@@ -139,3 +140,51 @@ Mine blast rings read the placed object's radius, including the AOE
 multiplier at drop time: (50 + 12 × level) × multiplier. The separate
 40-unit proximity trigger is unchanged. A mine that expires naturally
 does not trigger the new blast animation.
+
+Stompy gains heavier armor, a weighted stride, entry rings, debris, a
+short title and a bass layer alongside the original samples. Two additive
+lights replace the white veil for 160 ms, before bloom and behind UI. The smart
+bomb now pushes light outward from the player instead of filling the
+center with bloom. The camera kicks follow shake, and disabling flash
+removes the chromatic pulse. Neither effect supplies damage or timing
+to the simulation. Both modes now use Lvl labels with extra portrait
+card space. The 3D demo uses actual AI bullets and cycles silent cosmetic
+weapon effects; these extra visuals do not hit targets or affect score.
+Include arsenal.js alongside arena.js, game.js and index.html.
+
+## Playtest verification
+
+- Repeated deterministic comparisons against ede3ab6 for each item in
+  Chromium and WebKit. Final 47-frame fixture covered all eight weapons,
+  a mine trigger, Stompy and bomb. Both modes matched RNG, per-frame
+  trace and final player, enemies, humans, bullets and weapon state.
+  A separate 100-frame demo test sampled all four effect phases and
+  matched AI, projectiles, actors and RNG. This checks the fixtures,
+  not every possible simulation state.
+- Four lifecycle profiles passed for each item, both modes for labels
+  and final build. Eight retry scenarios passed per mode without duplicate
+  events or queued leftovers. Auto-tier and four fallback tests passed
+  again on both browsers.
+- Inspected staged high-tier desktop and phone portrait/landscape captures
+  at levels 1, 4 and 8, plus four Stompy, bomb and demo frames per layout.
+  Checked tap/click selection after rotation. Verified generated audio
+  buffers and gain routing on both engines, not device speaker balance.
+
+## Wave 10 with all eight weapons at Lvl 8
+
+Same headless paused 521-enemy scene and 40 measured RAF intervals as
+above; 1280×720 CSS pixels. Each cell is mean / p95 in milliseconds.
+Pinned tier verified. Staged 60 flame segments, 12 mines, six arcs, four
+plasma waves, 13 shots, missile impact, orbitals and shockwave together.
+This deliberately exceeds a normal loadout. Repeated Chromium DPR 3 and
+WebKit DPR 1 separately because the first pass overlapped other QA.
+
+| Browser / DPR | 2D | High | Medium | Low |
+|---|---:|---:|---:|---:|
+| Chromium / 1 | 16.7 / 16.7 | 135.8 / 183.4 | 131.7 / 150.0 | 119.6 / 133.4 |
+| Chromium / 3 | 16.7 / 16.7 | 220.4 / 333.3 | 91.7 / 116.7 | 84.2 / 116.7 |
+| WebKit / 1 | 210.1 / 312.0 | 99.8 / 109.0 | 80.1 / 86.0 | 70.1 / 75.0 |
+| WebKit / 3 | 852.3 / 1394.0 | 428.6 / 671.0 | 332.7 / 409.0 | 297.8 / 333.0 |
+
+No 3D tier met a 16.7 ms frame budget here. Host load and software rendering
+can dominate these timings. They do not predict phone or desktop GPU speed.
