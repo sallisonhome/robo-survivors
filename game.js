@@ -4296,7 +4296,7 @@ function drawHUD(ctx) {
   ctx.fillStyle = C.textCyan;
   ctx.font = "8px 'Press Start 2P', monospace";
   ctx.textAlign = 'left';
-  ctx.fillText(`LVL ${p.level}`, 16, xpY - 4);
+  ctx.fillText(`Lvl ${p.level}`, 16, xpY - 4);
   
   // Smart bombs display — bottom center
   if (game.smartBombs > 0) {
@@ -4337,13 +4337,15 @@ function drawHUD(ctx) {
   // Active weapons — bottom right
   ctx.textAlign = 'right';
   ctx.font = "7px 'Press Start 2P', monospace";
-  let weapY = h - 44 - Math.max(0, p.weapons.length - 1) * 12;
+  const rowHeight = Touch.active ? (Math.min(w, h) < 375 ? 8 : 9) : 12;
+  const weaponWidth = narrow ? Math.max(80, w - hpBarW - 42) : 220;
+  let weapY = h - (Touch.active ? 33 : 40) - Math.max(0, p.weapons.length - 1) * rowHeight;
   for (const w2 of p.weapons) {
     const def = WEAPONS.find(d => d.id === w2.id);
     if (def) {
       ctx.fillStyle = C.textYellow;
-      ctx.fillText(`${def.name} L${w2.level}`, w - 16, weapY);
-      weapY += 12;
+      ctx.fillText(`${def.name} Lvl ${w2.level}`, w - 16, weapY, weaponWidth);
+      weapY += rowHeight;
     }
   }
   
@@ -4510,7 +4512,7 @@ function drawLevelUpUI(ctx) {
   const lvlSz = Math.max(6, Math.floor(12 * sc));
   ctx.font = `${lvlSz}px 'Press Start 2P', monospace`;
   ctx.fillStyle = C.textWhite;
-  ctx.fillText(`Level ${game.player.level}`, w / 2, h * 0.17);
+  ctx.fillText(`Lvl ${game.player.level}`, w / 2, h * 0.17);
   
   // Cards — fully responsive
   const numCards = levelUpOptions.length;
@@ -4518,14 +4520,14 @@ function drawLevelUpUI(ctx) {
   const gap = Math.max(4, Math.floor(w * 0.01));
   const availW = w - padding * 2 - gap * (numCards - 1);
   const cardW = Math.min(220, Math.floor(availW / numCards));
-  const cardH = Math.min(Math.floor(h * 0.45), Math.max(60, Math.floor(120 * sc)));
+  const cardH = Math.min(Math.floor(h * 0.45), Math.max(w < h ? 88 : 60, Math.floor(120 * sc)));
   const totalW = numCards * cardW + (numCards - 1) * gap;
   const startX = (w - totalW) / 2;
   const cardY = h * 0.5 - cardH / 2;
   
   // Font sizes based on card width
   const nameSize = Math.max(5, Math.min(10, Math.floor(cardW / 16)));
-  const lvSize = Math.max(4, nameSize - 2);
+  const lvSize = Math.max(8, nameSize - 1);
   const descSize = Math.max(4, Math.min(7, Math.floor(cardW / 22)));
   const lineH = descSize + Math.max(2, Math.floor(descSize * 0.5));
   
@@ -4564,7 +4566,8 @@ function drawLevelUpUI(ctx) {
     if (opt.level > 0 && !opt.legendary) {
       ctx.fillStyle = opt.isNew ? '#44ff44' : C.textYellow;
       ctx.font = `${lvSize}px 'Press Start 2P', monospace`;
-      ctx.fillText(opt.isNew ? 'NEW' : `Lv ${opt.level}`, midX, cardY + Math.floor(cardH * 0.38));
+      const label = (opt.isNew ? 'NEW ' : '') + `Lvl ${opt.level}`;
+      ctx.fillText(label, midX, cardY + Math.floor(cardH * 0.38), innerW);
     }
     
     // Description — word wrap within card bounds
@@ -5377,7 +5380,7 @@ function drawGameOver(ctx) {
   const stats = [
     `SCORE: ${p.score.toLocaleString()}`,
     `WAVE: ${game.wave}`,
-    `LEVEL: ${p.level}`,
+    `Lvl ${p.level}`,
     `HUMANS SAVED: ${p.totalRescues}`,
     `HUMANS LOST: ${game.waveHumansLost}`,
     `ENEMIES DESTROYED: ${p.totalKills}`,
@@ -6172,7 +6175,7 @@ function drawHighScoreEntry(ctx) {
   // Wave/Level
   ctx.fillStyle = C.textCyan;
   ctx.font = "10px 'Press Start 2P', monospace";
-  ctx.fillText(`WAVE ${game.wave}  LEVEL ${game.player.level}`, w / 2, h * 0.32);
+  ctx.fillText(`WAVE ${game.wave}  Lvl ${game.player.level}`, w / 2, h * 0.32);
   
   // Initials entry
   ctx.fillStyle = C.textWhite;
@@ -6412,12 +6415,13 @@ function createFrameMeter() {
     }
     ctx.save();
     ctx.fillStyle = 'rgba(0, 5, 14, .9)';
-    ctx.fillRect(12, 54, 230, 20);
+    const top = stompyActive && game.width < 680 ? 80 : 54;
+    ctx.fillRect(12, top, 230, 20);
     ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#a2f7ff';
-    ctx.fillText(tier + '  ' + stats, 16, 64, 222);
+    ctx.fillText(tier + '  ' + stats, 16, top + 10, 222);
     ctx.restore();
   };
 }
