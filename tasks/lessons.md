@@ -115,3 +115,13 @@ WebKit's decodeAudioData keeps ~42 ms of mp3 encoder padding that Chromium
 trims, so every timestamp shifts. Put loopStart/loopEnd inside a region where
 both sides are sample-identical copies (here 0.1 s past the crossfade seam),
 and render the loop with OfflineAudioContext on both engines to check the seam.
+
+## 2026-12-12: Daily/weekly boards need the server to keep recent scores
+
+The server kept only the all-time top 200 (cutoff 113,000) and discarded every
+other submission on save, while the client built the daily and weekly boards by
+filtering that list by date. New scores never reached those boards, yet the game
+still asked for initials because the empty boards "qualified" them. The private
+score log proved it: 7 logged submissions, none on the board. Storage rules must
+match every view built from the data. The server now keeps the top 200 plus all
+scores from the last 8 days. Regression: `python3 tasks/board-retention.test.py`.

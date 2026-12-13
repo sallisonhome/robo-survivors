@@ -3,7 +3,7 @@
 ROBO SURVIVORS — Global Leaderboard API
 Lightweight FastAPI server with JSON file storage.
 Endpoints:
-  GET  /api/scores        → returns top 75 scores (supports all 3 columns)
+  GET  /api/scores        → all-time top 200 plus the last 8 days (client builds the 3 boards)
   POST /api/scores        → submit a new score
   GET  /api/scores/health → health check
 """
@@ -34,7 +34,13 @@ app.include_router(analytics_router)
 
 # Storage
 SCORES_FILE = Path(os.environ.get("RS_SCORES_FILE", "/var/www/robosurvivors/scores.json"))
-MAX_SCORES = 200  # keep more than displayed for daily/weekly filtering
+MAX_SCORES = 200  # all-time scores kept regardless of age
+# Daily and weekly boards need every recent score, not just the all-time top 200:
+# a new player's first run can be far below the all-time cutoff but still top today.
+# Keep everything from the last 8 days (covers a full Monday-to-Monday week in any
+# time zone) and cap it so the file can't grow without bound.
+RECENT_MS = 8 * 24 * 60 * 60 * 1000
+MAX_RECENT = 5000
 
 def load_scores():
     if SCORES_FILE.exists():
@@ -45,10 +51,18 @@ def load_scores():
             return []
     return []
 
+def retain_scores(scores, now_ms=None):
+    """All-time top MAX_SCORES plus every score from the last RECENT_MS, best first."""
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    scores = sorted(scores, key=lambda s: s["score"], reverse=True)
+    keep = scores[:MAX_SCORES]
+    recent = [s for s in scores[MAX_SCORES:] if s.get("timestamp", 0) >= now_ms - RECENT_MS]
+    keep += recent[:MAX_RECENT]
+    keep.sort(key=lambda s: s["score"], reverse=True)
+    return keep
+
 def save_scores(scores):
-    # Sort by score descending, keep top MAX_SCORES
-    scores.sort(key=lambda s: s["score"], reverse=True)
-    scores = scores[:MAX_SCORES]
+    scores = retain_scores(scores)
     tmp = str(SCORES_FILE) + ".tmp"
     with open(tmp, "w") as f:
         json.dump(scores, f)
