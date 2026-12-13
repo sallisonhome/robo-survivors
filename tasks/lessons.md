@@ -125,3 +125,13 @@ still asked for initials because the empty boards "qualified" them. The private
 score log proved it: 7 logged submissions, none on the board. Storage rules must
 match every view built from the data. The server now keeps the top 200 plus all
 scores from the last 8 days. Regression: `python3 tasks/board-retention.test.py`.
+## 2026-12-12: Quality governors must judge sustained load, on frame time
+
+The first auto-quality rule dropped a tier after one second with 13+ frames over
+21 ms, only sampled during play, and never climbed back. A hitchy run start or an
+iPhone Low Power Mode 30 fps cap turned bloom off for the session while the demo
+kept it, so the demo looked better than the game. Judge slowness against the
+device's own refresh (measured where the 3D arena isn't drawn), skip a grace period
+at the start of each play stretch, require several slow windows in a row, allow
+recovery, and drive every timer from frame deltas so tests can simulate time.
+Regression: `node tasks/quality-governor.test.js`.
