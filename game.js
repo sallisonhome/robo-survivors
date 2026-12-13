@@ -1388,11 +1388,12 @@ function checkScoreQualifies(score) {
   if (score <= 0) return false;
   // Always qualifies if fewer than 25 all-time scores
   if (game.highScores.length < 25) return true;
-  // Qualifies if better than the worst all-time score
-  const worst = game.highScores[game.highScores.length - 1];
-  if (score > worst.score) return true;
-  // Compare against the same top 25 displayed on each board.
+  // Compare against the same top 25 displayed on each board. The list also holds
+  // recent low scores for the daily/weekly boards, so its last entry is not the
+  // all-time cutoff.
   const now = Date.now();
+  const allTime = getFilteredScores(2, now);
+  if (allTime.length < 25 || score > allTime[allTime.length - 1].score) return true;
   const dailyScores = getFilteredScores(0, now);
   const weeklyScores = getFilteredScores(1, now);
   if (dailyScores.length < 25 || score > dailyScores[dailyScores.length - 1].score) return true;
