@@ -135,3 +135,12 @@ device's own refresh (measured where the 3D arena isn't drawn), skip a grace per
 at the start of each play stretch, require several slow windows in a row, allow
 recovery, and drive every timer from frame deltas so tests can simulate time.
 Regression: `node tasks/quality-governor.test.js`.
+
+## 2026-12-23: Touch targets must be checked against each other at every size
+
+DASH scaled with the screen while the idle aim stick sat at a fixed offset. On
+an unfolded iPhone Duo (951x585) and iPads they overlapped, so resting a thumb
+on the stick fired a dash, burned the 3 s cooldown, and made the next DASH press
+look dead. QA had only used iPhone 14 sizes. Test control geometry and the
+aim-lift-dash sequence with real touches on foldable and tablet sizes, open and
+closed: `python3 tasks/touch-layout-qa.py <url> <label>`.

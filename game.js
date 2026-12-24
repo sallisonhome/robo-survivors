@@ -369,6 +369,9 @@ const Touch = {
   // Button positions (calculated on resize)
   dashBtn: { x: 0, y: 0 },
   bombBtn: { x: 0, y: 0 },
+  // Where the idle sticks are drawn (calculated on resize)
+  leftStickHome: { x: 0, y: 0 },
+  rightStickHome: { x: 0, y: 0 },
   
   init() {
     if (!isMobile) return;
@@ -397,6 +400,21 @@ const Touch = {
     const stickBottom = h - this.stickRadius - 20;
     this.dashBtn = { x: btnX, y: stickBottom - this.buttonSize * 2 - 15 };
     this.bombBtn = { x: btnX, y: stickBottom - this.buttonSize * 4 - 30 };
+    this.leftStickHome = { x: 120, y: h - 140 };
+    this.rightStickHome = { x: w - 120, y: h - 140 };
+    
+    // Buttons grow with the screen but the stick home doesn't move, so on large
+    // screens (unfolded iPhone Duo, iPad) DASH covered the stick: aiming fired a
+    // dash and burned its cooldown. If DASH's touch area reaches the stick ring,
+    // lift both buttons clear of it. Smaller phones keep their layout.
+    const hit = this.buttonSize * 1.5; // must match _hitButton
+    const clear = this.stickRadius + hit + 8;
+    const stick = this.rightStickHome;
+    const dx = btnX - stick.x;
+    if (Math.hypot(dx, this.dashBtn.y - stick.y) < clear) {
+      this.dashBtn.y = stick.y - Math.sqrt(Math.max(0, clear * clear - dx * dx));
+      this.bombBtn.y = this.dashBtn.y - hit * 2 - 8;
+    }
   },
   
   _onTouchStart(e) {
@@ -534,8 +552,8 @@ const Touch = {
     const state = game.state;
     
     if (state === 'playing') {
-      this._drawStick(ctx, this.leftStick, 120, game.height - 140);
-      this._drawStick(ctx, this.rightStick, game.width - 120, game.height - 140);
+      this._drawStick(ctx, this.leftStick, this.leftStickHome.x, this.leftStickHome.y);
+      this._drawStick(ctx, this.rightStick, this.rightStickHome.x, this.rightStickHome.y);
       this._drawButton(ctx, this.dashBtn, 'DASH', this.dashPressed, game.player.dashCooldown <= 0 ? '#ffcc00' : '#666666');
       this._drawButton(ctx, this.bombBtn, 'BOMB', this.bombPressed, game.smartBombs > 0 ? '#ff4444' : '#666666');
     }
