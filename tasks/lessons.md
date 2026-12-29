@@ -144,3 +144,14 @@ on the stick fired a dash, burned the 3 s cooldown, and made the next DASH press
 look dead. QA had only used iPhone 14 sizes. Test control geometry and the
 aim-lift-dash sequence with real touches on foldable and tablet sizes, open and
 closed: `python3 tasks/touch-layout-qa.py <url> <label>`.
+
+## 2026-12-29: Every screen needs a touch exit and a browser Back path
+
+The controls screen handled keys, gamepad and mouse but never taps, and its BACK
+row was drawn off-screen on landscape phones. With no history entry, browser Back
+left the site. For each menu screen, test on touch: enter, leave with a visible
+button, and leave with browser Back, at landscape-phone heights. Share one layout
+function between drawing and hit-testing, and one activation function between
+input types (the mouse copy had drifted and referenced an undefined constant).
+Add history entries only after a real user gesture, or browsers skip them.
+Regression: `python3 tasks/menu-back-qa.py <url>`.
