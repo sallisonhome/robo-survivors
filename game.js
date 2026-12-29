@@ -5565,6 +5565,67 @@ function buildControlsMenuItems() {
   ];
 }
 
+// ---- MENU SCREENS + BROWSER BACK ----
+// Controls and High Scores each get one history entry, so the browser's Back
+// button or swipe returns to the main menu instead of leaving the site.
+function openMenuScreen(name) {
+  game.state = name;
+  game.attractTimer = 0;
+  if (name === 'controls') {
+    buildControlsMenuItems();
+    controlsMenu.selection = 3;
+    controlsMenu.remapping = false;
+  } else {
+    fetchGlobalScores();
+  }
+}
+
+function closeMenuScreen(fromHistory = false) {
+  game.state = 'title';
+  game.attractPhase = 0;
+  game.attractTimer = 3; // skip past the materialization
+  controlsMenu.remapping = false;
+  // The press that closed this screen must not also select a title menu item.
+  Input.justPressed = {};
+  Input.gpButtonsJust.fill(false);
+  Touch.tapConsumed = true;
+  if (!fromHistory) MenuHistory.leave();
+}
+
+const MenuHistory = {
+  armed: false,   // the current history entry is ours
+  leaving: false, // we called history.back() and are waiting for its popstate
+  init() {
+    try { this.armed = !!(history.state && history.state.rsMenu); } catch (e) { /* sandboxed */ }
+    window.addEventListener('popstate', e => {
+      const own = this.leaving;
+      this.leaving = false;
+      this.armed = !!(e.state && e.state.rsMenu);
+      if (own) return;
+      const inMenu = game.state === 'controls' || game.state === 'view_scores';
+      if (!this.armed && inMenu) closeMenuScreen(true);
+      else if (this.armed && game.state === 'title') openMenuScreen(e.state.rsMenu); // Forward
+    });
+  },
+  // Called every frame. Browsers skip entries added without a user gesture, so
+  // wait until the tap that opened the screen counts as one (on finger lift).
+  sync() {
+    if (this.armed || this.leaving || (game.state !== 'controls' && game.state !== 'view_scores')) return;
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    this.armed = true; // set first so a sandbox error is not retried every frame
+    try { history.pushState({ rsMenu: game.state }, ''); } catch (e) { /* sandboxed */ }
+  },
+  leave() {
+    if (!this.armed) return;
+    this.armed = false;
+    try {
+      if (!(history.state && history.state.rsMenu)) return;
+      this.leaving = true;
+      history.back();
+    } catch (e) { this.leaving = false; }
+  },
+};
+
 function updateControlsMenu(dt) {
   if (controlsMenu.remapping) {
     // Waiting for user to press a button/key
@@ -5589,8 +5650,10 @@ function updateControlsMenu(dt) {
         }
       }
     }
-    // Cancel remap with B/Escape
-    if (Input.backPressed()) {
+    // Cancel remap with B/Escape, a click or a tap
+    if (Input.backPressed() || Input.mouseClicked || (Touch.active && Touch.tapX >= 0)) {
+      Input.mouseClicked = false;
+      Touch.tapConsumed = true;
       controlsMenu.remapping = false;
       SFX.menuNav();
     }
@@ -5611,68 +5674,65 @@ function updateControlsMenu(dt) {
     SFX.menuNav();
   }
   
-  // Confirm
   if (Input.confirmPressed()) {
-    const item = controlsMenu.items[controlsMenu.selection];
-    if (item.type === 'bind') {
-      controlsMenu.remapping = true;
-      controlsMenu.remapTarget = item.id;
-      controlsMenu.remapMode = item.mode;
-      SFX.menuNav();
-    } else if (item.type === 'action') {
-      if (item.action === 'reset') {
-        Object.assign(binds, JSON.parse(JSON.stringify(defaultBinds)));
-        buildControlsMenuItems();
-        SFX.menuConfirm();
-      } else if (item.action === 'back') {
-        game.state = 'title';
-        game.attractPhase = 0;
-        game.attractTimer = 3; // skip past the materialization
-        SFX.menuConfirm();
-      }
-    }
+    activateControlsItem(controlsMenu.selection);
+    return;
   }
-  
   if (Input.backPressed()) {
-    game.state = 'title';
-    game.attractPhase = 0;
-    game.attractTimer = 3;
+    closeMenuScreen();
     SFX.menuNav();
+    return;
   }
   
-  // Mouse click on controls menu items
-  if (Input.mouseClicked) {
-    const startY = 90;
-    const rowH = 24;
-    for (let i = 0; i < controlsMenu.items.length; i++) {
-      const item = controlsMenu.items[i];
-      if (item.type === 'header') continue;
-      const y = startY + i * rowH;
-      if (Input.consumeClick(0, y - 8, game.width, rowH)) {
-        controlsMenu.selection = i;
-        if (item.type === 'action') {
-          if (item.action === 'back') {
-            game.state = 'title';
-            game.attractPhase = 0;
-            game.attractTimer = 3;
-            SFX.menuConfirm();
-          } else if (item.action === 'reset') {
-            Object.assign(binds, JSON.parse(JSON.stringify(DEFAULT_BINDS)));
-            buildControlsMenuItems();
-            SFX.menuConfirm();
-          }
-        } else if (item.type === 'bind' && !item.fixed) {
-          controlsMenu.remapping = true;
-          SFX.menuConfirm();
-        }
-        break;
-      }
-    }
-    // Click anywhere else = back
-    if (Input.mouseClicked) {
-      Input.mouseClicked = false;
-    }
+  // Click or tap
+  const { startY, rowH, back } = controlsLayout();
+  if (back && Touch.consumeTap(back.x, back.y, back.w, back.h)) {
+    closeMenuScreen();
+    SFX.menuConfirm();
+    return;
   }
+  for (let i = 0; i < controlsMenu.items.length; i++) {
+    const item = controlsMenu.items[i];
+    if (item.type === 'header' || item.fixed) continue;
+    const y = startY + i * rowH - rowH / 3;
+    const tapped = Touch.consumeTap(0, y, game.width, rowH);
+    if (!tapped && !Input.consumeClick(0, y, game.width, rowH)) continue;
+    // A tap can only start a remap that a connected controller can finish.
+    if (tapped && item.type === 'bind' && !(item.mode === 'gp' && Input.gamepad)) break;
+    controlsMenu.selection = i;
+    activateControlsItem(i);
+    break;
+  }
+  Input.mouseClicked = false;
+}
+
+function activateControlsItem(i) {
+  const item = controlsMenu.items[i];
+  if (item.type === 'bind') {
+    controlsMenu.remapping = true;
+    controlsMenu.remapTarget = item.id;
+    controlsMenu.remapMode = item.mode;
+    SFX.menuNav();
+  } else if (item.action === 'reset') {
+    Object.assign(binds, JSON.parse(JSON.stringify(defaultBinds)));
+    buildControlsMenuItems();
+    SFX.menuConfirm();
+  } else if (item.action === 'back') {
+    closeMenuScreen();
+    SFX.menuConfirm();
+  }
+}
+
+// Shared by drawing and hit-testing. Rows shrink to fit short landscape phones.
+function controlsLayout() {
+  const w = game.width, h = game.height;
+  const back = Touch.active ? { x: 12, y: 10, w: 116, h: 44 } : null;
+  const stacked = back && w < 500; // no room beside BACK: title goes under it
+  const titleX = back && !stacked && w < 640 ? (back.x + back.w + w) / 2 : w / 2;
+  const titleY = stacked ? 86 : back ? 38 : 50;
+  const startY = Math.max(titleY + 26, Math.min(90, h * 0.2));
+  const rowH = Math.min(24, (h - startY - 34) / controlsMenu.items.length);
+  return { back, titleX, titleY, startY, rowH };
 }
 
 function drawControlsMenu(ctx) {
@@ -5684,11 +5744,20 @@ function drawControlsMenu(ctx) {
   
   ctx.textAlign = 'center';
   ctx.fillStyle = C.textCyan;
-  ctx.font = "bold 18px 'Press Start 2P', monospace";
-  ctx.fillText('VIEW & MAP CONTROLS', w / 2, 50);
+  const { back, titleX, titleY, startY, rowH } = controlsLayout();
+  ctx.font = `bold ${Math.min(18, Math.floor((w - 24) / 19))}px 'Press Start 2P', monospace`;
+  ctx.fillText('VIEW & MAP CONTROLS', titleX, titleY);
   
-  const startY = 90;
-  const rowH = 24;
+  if (back) {
+    ctx.fillStyle = 'rgba(0,229,255,0.12)';
+    ctx.fillRect(back.x, back.y, back.w, back.h);
+    ctx.strokeStyle = C.textCyan;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(back.x, back.y, back.w, back.h);
+    ctx.fillStyle = C.textCyan;
+    ctx.font = "bold 14px 'Press Start 2P', monospace";
+    ctx.fillText('< BACK', back.x + back.w / 2, back.y + back.h / 2 + 7);
+  }
   
   for (let i = 0; i < controlsMenu.items.length; i++) {
     const item = controlsMenu.items[i];
@@ -5699,7 +5768,7 @@ function drawControlsMenu(ctx) {
       ctx.fillStyle = C.textYellow;
       ctx.font = "bold 10px 'Press Start 2P', monospace";
       ctx.textAlign = 'center';
-      if (item.text) ctx.fillText(item.text, w / 2, y + 6);
+      if (item.text) ctx.fillText(item.text, w / 2, y + 4);
       continue;
     }
     
@@ -5708,14 +5777,14 @@ function drawControlsMenu(ctx) {
     // Selection highlight
     if (selected && !item.fixed) {
       ctx.fillStyle = 'rgba(0,229,255,0.1)';
-      ctx.fillRect(w * 0.15, y - 8, w * 0.7, rowH);
+      ctx.fillRect(w * 0.15, y - rowH / 3, w * 0.7, rowH);
     }
     
     // Label
     ctx.textAlign = 'left';
     ctx.fillStyle = selected && !item.fixed ? C.textCyan : item.fixed ? '#555555' : C.textWhite;
     ctx.font = `${selected && !item.fixed ? 'bold ' : ''}9px 'Press Start 2P', monospace`;
-    ctx.fillText((selected && !item.fixed ? '> ' : '  ') + item.label, w * 0.2, y + 4);
+    if (item.type !== 'action') ctx.fillText((selected && !item.fixed ? '> ' : '  ') + item.label, w * 0.2, y + 4);
     
     // Value
     ctx.textAlign = 'right';
@@ -5732,7 +5801,7 @@ function drawControlsMenu(ctx) {
     } else if (item.type === 'action') {
       // Draw centered
       ctx.textAlign = 'center';
-      ctx.fillStyle = selected ? (item.action === 'reset' ? '#ff4444' : C.textCyan) : '#666666';
+      ctx.fillStyle = selected ? (item.action === 'reset' ? '#ff4444' : C.textCyan) : C.textWhite;
       ctx.font = `${selected ? 'bold ' : ''}9px 'Press Start 2P', monospace`;
       ctx.fillText((selected ? '> ' : '') + item.label + (selected ? ' <' : ''), w / 2, y + 4);
     }
@@ -5740,9 +5809,9 @@ function drawControlsMenu(ctx) {
   
   // Bottom hint
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#444444';
+  ctx.fillStyle = back ? '#a4b6c2' : '#444444';
   ctx.font = "7px 'Press Start 2P', monospace";
-  ctx.fillText(Input.gamepad ? 'A: SELECT/REMAP    B: BACK' : 'ENTER: SELECT/REMAP    ESC: BACK', w / 2, h - 30);
+  ctx.fillText(Input.gamepad ? 'A: SELECT/REMAP    B: BACK' : back ? 'TAP BACK TO RETURN TO MENU' : 'ENTER: SELECT/REMAP    ESC: BACK', w / 2, h - (back ? 12 : 30));
 }
 
 // ============================================================================
@@ -6553,6 +6622,7 @@ function init() {
   
   Input.init();
   Touch.init();
+  MenuHistory.init();
 
   // The frame loop is outside the original gesture. Unlock synchronously,
   // and keep gesture retries for browsers that deny foreground resumption.
@@ -6769,8 +6839,8 @@ function init() {
         for (let mi = 0; mi < 3; mi++) {
           if (Touch.consumeTap(0, menuY + mi * 30 - 15, game.width, 30)) {
             if (mi === 0) { startGame(); }
-            else if (mi === 1) { game.state = 'view_scores'; game.attractTimer = 0; fetchGlobalScores(); SFX.menuConfirm(); }
-            else if (mi === 2) { game.state = 'controls'; buildControlsMenuItems(); controlsMenu.selection = 3; SFX.menuConfirm(); }
+            else if (mi === 1) { openMenuScreen('view_scores'); SFX.menuConfirm(); }
+            else if (mi === 2) { openMenuScreen('controls'); SFX.menuConfirm(); }
             touchHandled = true;
             break;
           }
@@ -6783,8 +6853,8 @@ function init() {
         for (let mi = 0; mi < 3; mi++) {
           if (Input.consumeClick(0, menuY + mi * 30 - 15, game.width, 30)) {
             if (mi === 0) { startGame(); }
-            else if (mi === 1) { game.state = 'view_scores'; game.attractTimer = 0; fetchGlobalScores(); SFX.menuConfirm(); }
-            else if (mi === 2) { game.state = 'controls'; buildControlsMenuItems(); controlsMenu.selection = 3; SFX.menuConfirm(); }
+            else if (mi === 1) { openMenuScreen('view_scores'); SFX.menuConfirm(); }
+            else if (mi === 2) { openMenuScreen('controls'); SFX.menuConfirm(); }
             break;
           }
         }
@@ -6794,8 +6864,8 @@ function init() {
       if (Input.menuDown()) { game.titleMenuSelection = Math.min(2, game.titleMenuSelection + 1); SFX.menuNav(); game.attractTimer = 3; }
       if (Input.confirmPressed() || Input.startPressed()) {
         if (game.titleMenuSelection === 0) { startGame(); }
-        else if (game.titleMenuSelection === 1) { game.state = 'view_scores'; game.attractTimer = 0; fetchGlobalScores(); SFX.menuConfirm(); }
-        else if (game.titleMenuSelection === 2) { game.state = 'controls'; buildControlsMenuItems(); controlsMenu.selection = 3; SFX.menuConfirm(); }
+        else if (game.titleMenuSelection === 1) { openMenuScreen('view_scores'); SFX.menuConfirm(); }
+        else if (game.titleMenuSelection === 2) { openMenuScreen('controls'); SFX.menuConfirm(); }
       }
     }
     if (game.state === 'title' && game.attractPhase !== 0) {
@@ -6872,10 +6942,12 @@ function init() {
     if (game.state === 'view_scores') {
       if (Input.backPressed() || Input.wasPressed('Escape') || Input.mouseClicked || (Touch.active && Touch.tapX >= 0 && !Touch.tapConsumed)) {
         Input.mouseClicked = false; if (Touch.active) Touch.tapConsumed = true;
-        game.state = 'title'; game.attractPhase = 0; game.attractTimer = 0; SFX.menuNav();
+        closeMenuScreen(); SFX.menuNav();
       }
     }
 
+
+    MenuHistory.sync();
 
     // Smart bomb and dash — per-frame for instant response
     if (game.state === 'playing' && game.player.alive) {
